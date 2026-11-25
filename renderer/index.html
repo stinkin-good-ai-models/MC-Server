@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Minecraft Server Manager</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <!-- ============ SIDEBAR ============ -->
+  <aside id="sidebar">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 48 48" width="34" height="34">
+        <rect x="2" y="2" width="44" height="44" rx="9" fill="#1a2230"/>
+        <rect x="8" y="8" width="32" height="14" rx="3" fill="#4fae4f"/>
+        <rect x="8" y="22" width="32" height="18" rx="3" fill="#7a5230"/>
+        <rect x="14" y="26" width="6" height="6" fill="#8f6238"/>
+        <rect x="28" y="30" width="6" height="6" fill="#6b4527"/>
+      </svg>
+      <div>
+        <div class="brand-name">MC Server</div>
+        <div class="brand-sub">Manager</div>
+      </div>
+    </div>
+    <nav id="nav">
+      <button class="nav-item active" data-panel="dashboard">
+        <svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg>
+        Dashboard
+      </button>
+      <button class="nav-item" data-panel="servers">
+        <svg viewBox="0 0 24 24"><path d="M4 4h16v6H4zM4 14h16v6H4z" opacity=".45"/><path d="M4 4h16v6H4zM4 14h16v6H4z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="7" r="1.2" fill="currentColor"/><circle cx="8" cy="17" r="1.2" fill="currentColor"/></svg>
+        Servers
+      </button>
+      <button class="nav-item" data-panel="console">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l4 3-4 3M13 15h4"/></svg>
+        Console
+      </button>
+      <button class="nav-item" data-panel="network">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>
+        Network
+      </button>
+      <button class="nav-item" data-panel="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.51 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.89a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+        Settings
+      </button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="status-mini" id="sidebar-status"><span class="dot offline"></span> Offline</div>
+      <button class="link-btn" id="open-folder">Open data folder</button>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main id="main">
+    <div id="progress-bar"><div id="progress-fill"></div><span id="progress-label"></span></div>
+
+    <!-- Dashboard -->
+    <section class="panel active" id="panel-dashboard">
+      <h1>Dashboard</h1>
+      <div class="hero card">
+        <div class="hero-left">
+          <div class="hero-label">Active server</div>
+          <select id="dash-server-select" class="input big-select"></select>
+          <div class="status-line">
+            <span class="dot offline" id="dash-dot"></span>
+            <span id="dash-status-text">Offline</span>
+            <span id="dash-uptime" class="muted"></span>
+          </div>
+        </div>
+        <div class="hero-right">
+          <button class="btn btn-primary btn-lg" id="btn-start">▶ Start Server</button>
+          <button class="btn btn-ghost btn-lg" id="btn-restart" disabled>↻ Restart</button>
+          <button class="btn btn-danger btn-lg" id="btn-stop" disabled>■ Stop</button>
+        </div>
+      </div>
+      <div id="dash-note" class="dash-note" hidden></div>
+
+      <div class="addr-grid">
+        <div class="card addr-card">
+          <div class="addr-title">🏠 Same Wi-Fi / LAN</div>
+          <div class="addr-value" id="lan-addr">—</div>
+          <div class="addr-hint">People on your network join with this</div>
+          <button class="btn btn-ghost copy-btn" data-copy="lan-addr">Copy</button>
+        </div>
+        <div class="card addr-card accent">
+          <div class="addr-title">🌍 Anyone in the world</div>
+          <div class="addr-value" id="public-addr">Start the server</div>
+          <div class="addr-hint" id="public-addr-hint">Friends enter this in Minecraft → Add Server</div>
+          <button class="btn btn-ghost copy-btn" data-copy="public-addr">Copy</button>
+        </div>
+      </div>
+
+      <div class="card" id="resources-card">
+        <div class="card-title">Resource monitor</div>
+        <div class="res-row">
+          <div class="res-item">
+            <div class="res-label">CPU <b id="res-cpu-val">—</b></div>
+            <div class="res-bar"><div class="res-fill cpu" id="res-cpu-fill"></div></div>
+          </div>
+          <div class="res-item">
+            <div class="res-label">RAM <b id="res-ram-val">—</b></div>
+            <div class="res-bar"><div class="res-fill ram" id="res-ram-fill"></div></div>
+          </div>
+          <div class="res-item res-misc">
+            <div class="res-label">Uptime</div>
+            <div class="res-big" id="res-uptime">—</div>
+          </div>
+          <div class="res-item res-misc">
+            <div class="res-label">TPS <span class="muted">(last min)</span></div>
+            <div class="res-big" id="res-tps">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats-row">
+        <div class="card stat"><div class="stat-label">Version</div><div class="stat-value" id="stat-version">—</div></div>
+        <div class="card stat"><div class="stat-label">Players online</div><div class="stat-value" id="stat-players">0</div></div>
+        <div class="card stat"><div class="stat-label">RAM allocated</div><div class="stat-value" id="stat-ram">—</div></div>
+        <div class="card stat"><div class="stat-label">Port</div><div class="stat-value" id="stat-port">—</div></div>
+      </div>
+
+      <div class="card" id="players-card">
+        <div class="card-title">Online players <span class="muted" id="players-cap"></span></div>
+        <div id="players-list" class="players-list"><span class="muted">No one is online</span></div>
+      </div>
+    </section>
+
+    <!-- Servers -->
+    <section class="panel" id="panel-servers">
+      <h1>Servers</h1>
+      <div class="servers-layout">
+        <div class="server-list-col">
+          <button class="btn btn-primary" id="btn-new-server">+ New server</button>
+          <div id="server-list"></div>
+        </div>
+        <div class="card server-form" id="server-form-wrap">
+          <div class="card-title" id="form-title">Create a server</div>
+          <form id="server-form" autocomplete="off">
+            <div class="form-grid">
+              <label>Server name
+                <input class="input" id="f-name" required maxlength="40" placeholder="My Awesome Server">
+              </label>
+              <label>Software
+                <select class="input" id="f-type">
+                  <option value="paper">Paper (recommended)</option>
+                  <option value="vanilla">Vanilla</option>
+                </select>
+              </label>
+              <label>Version
+                <select class="input" id="f-version" required><option>Loading…</option></select>
+              </label>
+              <label>Port
+                <input class="input" id="f-port" type="number" min="1024" max="65535" value="25565" required>
+              </label>
+              <label>MOTD (server list message)
+                <input class="input" id="f-motd" maxlength="59" placeholder="A Minecraft Server">
+              </label>
+              <label>Gamemode
+                <select class="input" id="f-gamemode">
+                  <option>survival</option><option>creative</option><option>adventure</option><option>spectator</option>
+                </select>
+              </label>
+              <label>Difficulty
+                <select class="input" id="f-difficulty">
+                  <option>peaceful</option><option>easy</option><option selected>normal</option><option>hard</option>
+                </select>
+              </label>
+              <label>Max players
+                <input class="input" id="f-maxplayers" type="number" min="1" max="999" value="20">
+              </label>
+              <label>View distance <span class="muted">(chunks)</span>
+                <input class="input" id="f-viewdistance" type="number" min="3" max="32" value="10">
+              </label>
+              <label>Spawn protection
+                <input class="input" id="f-spawnprot" type="number" min="0" max="999" value="16">
+              </label>
+              <label>World seed <span class="muted">(optional)</span>
+                <input class="input" id="f-seed" maxlength="64" placeholder="Random">
+              </label>
+            </div>
+
+            <div class="world-tools">
+              <div class="wt-title">World / map</div>
+              <div class="muted small" id="world-status">A new world will be generated</div>
+              <div class="muted small" id="world-picked" hidden></div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-pick-world">Import map (.zip or folder)…</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-world" hidden>Reset world</button>
+              </div>
+            </div>
+
+            <label class="slider-label">RAM — <b id="ram-value">4 GB</b>
+              <input type="range" id="f-ram" min="1" max="16" step="1" value="4">
+              <div class="slider-scale"><span>1 GB</span><span id="ram-max-label"></span></div>
+            </label>
+
+            <div class="toggles">
+              <label class="toggle"><input type="checkbox" id="f-pvp" checked><span></span> PvP</label>
+              <label class="toggle"><input type="checkbox" id="f-onlinemode" checked><span></span> Online mode <em class="hint" title="ON: only real Minecraft accounts can join (recommended). OFF: cracked/unofficial clients can join — anyone can claim any username, including yours.">?</em></label>
+              <label class="toggle"><input type="checkbox" id="f-whitelist"><span></span> Whitelist</label>
+            </div>
+
+            <label class="eula" id="eula-row">
+              <input type="checkbox" id="f-eula">
+              I agree to the <a href="#" id="eula-link">Minecraft EULA</a>
+            </label>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="form-submit">Create server</button>
+              <button type="button" class="btn btn-ghost" id="form-cancel" hidden>Cancel</button>
+              <button type="button" class="btn btn-danger" id="form-delete" hidden>Delete</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Console -->
+    <section class="panel" id="panel-console">
+      <h1>Console <span class="muted" id="console-server-name"></span></h1>
+      <div class="console-toolbar">
+        <button class="chip" data-cmd="list">list</button>
+        <button class="chip" data-cmd="save-all">save-all</button>
+        <button class="chip" data-cmd="time set day">time set day</button>
+        <button class="chip" data-cmd="weather clear">weather clear</button>
+        <button class="chip" data-cmd="say Hello from the manager!">say hello</button>
+        <span class="spacer"></span>
+        <button class="btn btn-ghost" id="console-clear">Clear</button>
+      </div>
+      <div class="card console" id="console-log"></div>
+      <div class="console-input-row">
+        <span class="console-prompt">›</span>
+        <input class="input console-input" id="console-input" placeholder="Type a command… (e.g. op YourName)" spellcheck="false">
+        <button class="btn btn-primary" id="console-send">Send</button>
+      </div>
+    </section>
+
+    <!-- Network -->
+    <section class="panel" id="panel-network">
+      <h1>Network</h1>
+      <div class="net-grid">
+        <div class="card">
+          <div class="card-title">Addresses</div>
+          <div class="kv"><span>LAN address</span><b id="net-lan">—</b></div>
+          <div class="kv"><span>Public IP</span><b id="net-public-ip">—</b> <button class="btn btn-ghost btn-sm" id="net-refresh-ip">Refresh</button></div>
+          <div class="kv"><span>Public address</span><b id="net-public-addr" class="green">—</b> <button class="btn btn-ghost btn-sm copy-btn" data-copy="net-public-addr">Copy</button></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Router port-forwarding (UPnP)</div>
+          <p class="muted small">Automatically opens the server port on your router. Preferred method — gives the lowest ping and needs no third-party service.</p>
+          <div class="kv"><span>Status</span><b id="net-upnp-status">Unknown</b></div>
+          <div class="btn-row">
+            <button class="btn btn-ghost" id="btn-upnp-map">Map port now</button>
+            <button class="btn btn-ghost" id="btn-upnp-unmap">Unmap</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Public tunnel</div>
+          <p class="muted small">Fallback when port-forwarding isn't possible (e.g. CGNAT, no router access). Free pinggy sessions expire after ~60 minutes — just restart the tunnel.</p>
+          <label>Tunnel provider
+            <select class="input" id="net-tunnel-provider">
+              <option value="auto">Auto (pinggy — instant, no account)</option>
+              <option value="none">Off</option>
+              <option value="pinggy">pinggy.io — instant, no account (60-min sessions)</option>
+              <option value="playit">playit.gg — needs free account, fixed address</option>
+            </select>
+          </label>
+          <div class="kv"><span>Status</span><b id="net-tunnel-status">Inactive</b></div>
+          <div class="kv" id="playit-claim-row" hidden>
+            <span>Claim link</span><b class="green" id="playit-claim-url"></b>
+            <button class="btn btn-ghost btn-sm" id="playit-open-claim">Open</button>
+          </div>
+          <div class="playit-steps" id="playit-steps" hidden>
+            <b>playit.gg setup:</b> 1) Open the claim link and sign in (free). 2) In the playit dashboard add a tunnel: Minecraft Java, local port <span class="playit-port">25565</span>. 3) Your public address appears here automatically.
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btn-tunnel-start">Start tunnel</button>
+            <button class="btn btn-ghost" id="btn-tunnel-stop">Stop tunnel</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" id="firewall-title">Windows Firewall</div>
+          <p class="muted small" id="firewall-text">Windows may ask to allow Java through the firewall the first time a server starts. If friends can't connect, click below once (asks for admin).</p>
+          <button class="btn btn-ghost" id="btn-firewall">Allow Java through firewall</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="panel" id="panel-settings">
+      <h1>Settings</h1>
+      <div class="net-grid">
+        <div class="card">
+          <div class="card-title">General</div>
+          <label class="toggle big"><input type="checkbox" id="s-autostart"><span></span> Start with Windows</label>
+          <label class="toggle big"><input type="checkbox" id="s-upnp" checked><span></span> Try UPnP port-forwarding on server start</label>
+          <label class="toggle big"><input type="checkbox" id="s-tunnelfb" checked><span></span> Start a tunnel if port-forwarding fails</label>
+        </div>
+        <div class="card">
+          <div class="card-title">Java</div>
+          <div id="java-list" class="muted small">Checking…</div>
+          <p class="muted small">Java is downloaded automatically when a server needs it — no setup required.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">Storage</div>
+          <div class="kv"><span>App &amp; servers</span><b id="set-root" class="small-mono"></b></div>
+          <button class="btn btn-ghost" id="set-open-folder">Open folder</button>
+        </div>
+        <div class="card">
+          <div class="card-title">About</div>
+          <p class="muted small">Minecraft Server Manager v1.0 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>

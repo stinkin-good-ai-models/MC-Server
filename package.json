@@ -1,0 +1,57 @@
+{
+  "name": "mc-server-manager",
+  "version": "1.0.0",
+  "description": "Create and run public Minecraft servers from your desktop",
+  "main": "main.js",
+  "author": "MCServerManager",
+  "scripts": {
+    "start": "electron .",
+    "icon": "node tools/make-icon.js",
+    "dist": "electron-builder --win",
+    "dist-mac": "node tools/build-mac.js"
+  },
+  "dependencies": {
+    "nat-upnp": "^1.1.0"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.mcsm.app",
+    "productName": "Minecraft Server Manager",
+    "directories": { "output": "dist" },
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "README.txt",
+      "core/**",
+      "renderer/**",
+      "assets/**",
+      "!dist/**",
+      "!downloads/**",
+      "!runtime/**",
+      "!servers/**",
+      "!tools/**",
+      "!settings.json",
+      "!.git/**",
+      "!*.cmd",
+      "!*.png",
+      "!*.log"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Minecraft Server Manager"
+    }
+  }
+}

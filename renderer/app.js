@@ -1,0 +1,634 @@
+/* global mc */
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  servers: [],
+  running: { state: 'offline' },
+  settings: {},
+  lanIp: null,
+  netInfo: { lan: null, public: null, tunnel: null },
+  selected: null,      // server id shown on dashboard/console
+  editing: null,       // server id in form, null = create mode
+  worldImport: null,   // map path to import after create
+  uptimeTimer: null,
+};
+
+// ---------- helpers ----------
+function toast(msg, kind = 'ok') {
+  const t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.textContent = msg;
+  $('toasts').appendChild(t);
+  setTimeout(() => t.remove(), 4500);
+}
+
+const PHASE_LABELS = {
+  'fetch-info': 'Fetching server info…',
+  'download-jar': 'Downloading server jar',
+  'download-java': 'Downloading Java runtime',
+  'extract-java': 'Installing Java…',
+  'download-playit': 'Downloading playit.gg agent',
+  'done': 'Done',
+};
+
+function showProgress(phase, downloaded, total) {
+  const bar = $('progress-bar');
+  if (phase === 'done') { bar.classList.remove('show'); return; }
+  bar.classList.add('show');
+  const pct = total ? Math.round((downloaded / total) * 100) : null;
+  $('progress-fill').style.width = pct !== null ? pct + '%' : '35%';
+  const mb = (b) => (b / 1024 / 1024).toFixed(1) + ' MB';
+  $('progress-label').textContent = PHASE_LABELS[phase] || phase +
+    (pct !== null ? ` — ${pct}% (${mb(downloaded)} / ${mb(total)})` : downloaded ? ` — ${mb(downloaded)}` : '');
+}
+
+function classifyLine(text) {
+  if (/\[manager\]|\[network\]|\[tunnel/.test(text)) return 'cl-sys';
+  if (/ERROR|Exception|FAILED|Caused by/i.test(text)) return 'cl-err';
+  if (/WARN/.test(text)) return 'cl-warn';
+  if (/joined the game/.test(text)) return 'cl-join';
+  if (/left the game/.test(text)) return 'cl-leave';
+  if (/<\w+>/.test(text)) return 'cl-chat';
+  return 'cl-info';
+}
+
+function appendConsole(text, isErr) {
+  const log = $('console-log');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  for (const line of text.split('\n')) {
+    if (line === '') continue;
+    const div = document.createElement('div');
+    div.className = isErr ? 'cl-err' : classifyLine(line);
+    div.textContent = line;
+    log.appendChild(div);
+  }
+  while (log.children.length > 3000) log.removeChild(log.firstChild);
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function sysLine(text) { appendConsole(`[manager] ${text}`, false); }
+
+function fmtUptime(ms) {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h}h ${m}m` : m ? `${m}m ${sec}s` : `${sec}s`;
+}
+
+// ---------- rendering ----------
+function renderServerSelect() {
+  const sel = $('dash-server-select');
+  sel.innerHTML = '';
+  if (!state.servers.length) {
+    const o = document.createElement('option');
+    o.textContent = '— create a server first —';
+    sel.appendChild(o);
+    return;
+  }
+  for (const s of state.servers) {
+    const o = document.createElement('option');
+    o.value = s.id;
+    o.textContent = `${s.name}  ·  ${s.type === 'paper' ? 'Paper' : 'Vanilla'} ${s.version}`;
+    sel.appendChild(o);
+  }
+  sel.value = state.selected || state.servers[0].id;
+  state.selected = sel.value;
+}
+
+function renderStatus() {
+  const r = state.running;
+  const selIsRunning = r.id === state.selected && r.state && r.state !== 'offline';
+  const st = selIsRunning ? r.state : 'offline';
+  const otherRunning = !selIsRunning && r.id && r.state && r.state !== 'offline'
+    ? state.servers.find((x) => x.id === r.id) : null;
+
+  const dot = $('dash-dot');
+  dot.className = 'dot ' + st;
+  $('dash-status-text').textContent =
+    st === 'online' ? 'Online' : st === 'starting' ? 'Starting…' : st === 'stopping' ? 'Stopping…' : 'Offline';
+
+  const sidebarState = r.state || 'offline';
+  $('sidebar-status').innerHTML = `<span class="dot ${sidebarState}"></span> ${sidebarState === 'online' ? 'Server online' : sidebarState === 'offline' ? 'Offline' : sidebarState === 'starting' ? 'Starting…' : 'Stopping…'}`;
+
+  const note = $('dash-note');
+  if (otherRunning) {
+    note.hidden = false;
+    note.textContent = `⚠ "${otherRunning.name || r.id}" is currently running — stop it to start a different server.`;
+  } else {
+    note.hidden = true;
+  }
+
+  $('btn-start').disabled = st !== 'offline' || !state.servers.length || !!otherRunning;
+  $('btn-stop').disabled = !selIsRunning || !(r.state === 'online' || r.state === 'starting');
+  $('btn-restart').disabled = !(selIsRunning && r.state === 'online');
+
+  if (selIsRunning && st === 'online' && r.startedAt) {
+    if (!state.uptimeTimer) {
+      const tick = () => $('dash-uptime').textContent = '· up ' + fmtUptime(Date.now() - r.startedAt);
+      tick();
+      state.uptimeTimer = setInterval(tick, 1000);
+    }
+  } else {
+    clearInterval(state.uptimeTimer);
+    state.uptimeTimer = null;
+    $('dash-uptime').textContent = '';
+  }
+
+  const players = selIsRunning ? (r.players || []) : [];
+  $('stat-players').textContent = players.length;
+  const cap = selIsRunning && r.cfg ? `(${players.length}/${r.cfg.maxPlayers})` : '';
+  $('players-cap').textContent = cap ? ' ' + cap : '';
+  const pl = $('players-list');
+  pl.innerHTML = players.length
+    ? players.map((p) => `<span class="player-tag">${p}</span>`).join('')
+    : '<span class="muted">No one is online</span>';
+}
+
+function renderMetrics(running, metrics) {
+  const r = running || state.running;
+  const selIsRunning = r.id === state.selected && r.state && r.state !== 'offline';
+  if (selIsRunning && metrics) {
+    const cpu = metrics.cpuPct;
+    $('res-cpu-val').textContent = cpu == null ? '…' : cpu.toFixed(0) + '%';
+    $('res-cpu-fill').style.width = (cpu || 0) + '%';
+    const allocMb = (r.cfg && r.cfg.ramMb) || 1;
+    $('res-ram-val').textContent = `${(metrics.memMb / 1024).toFixed(1)} / ${(allocMb / 1024).toFixed(0)} GB`;
+    $('res-ram-fill').style.width = Math.min(100, metrics.memMb / allocMb * 100) + '%';
+    $('res-uptime').textContent = r.startedAt ? fmtUptime(Date.now() - r.startedAt) : '—';
+    const mspt = r.lastMspt;
+    $('res-tps').textContent = mspt ? Math.min(20, 1000 / mspt).toFixed(1) : (r.cfg && r.cfg.type === 'vanilla' ? 'n/a' : '…');
+  } else {
+    $('res-cpu-val').textContent = '—';
+    $('res-ram-val').textContent = '—';
+    $('res-uptime').textContent = '—';
+    $('res-tps').textContent = '—';
+    $('res-cpu-fill').style.width = '0%';
+    $('res-ram-fill').style.width = '0%';
+  }
+}
+
+function renderStats() {
+  const s = state.servers.find((x) => x.id === state.selected);
+  $('stat-version').textContent = s ? `${s.type === 'paper' ? 'Paper' : 'Vanilla'} ${s.version}` : '—';
+  $('stat-ram').textContent = s ? (s.ramMb / 1024).toFixed(s.ramMb % 1024 ? 1 : 0) + ' GB' : '—';
+  $('stat-port').textContent = s ? s.port : '—';
+  $('lan-addr').textContent = s && state.lanIp ? `${state.lanIp}:${s.port}` : '—';
+  $('net-lan').textContent = s && state.lanIp ? `${state.lanIp}:${s.port}` : '—';
+  $('console-server-name').textContent = s ? '· ' + s.name : '';
+  document.querySelectorAll('.playit-port').forEach((e) => e.textContent = s ? s.port : 25565);
+}
+
+function renderNetwork(info) {
+  if (!info) return;
+  state.netInfo = info;
+  const pub = info.tunnel || info.public;
+  if (pub) {
+    $('public-addr').textContent = pub;
+    $('net-public-addr').textContent = pub;
+    $('public-addr-hint').textContent = info.tunnel && !info.public
+      ? 'Via tunnel — share this address with friends'
+      : 'Share this address with friends';
+  } else {
+    $('public-addr').textContent = state.running.state === 'online' ? 'Not reachable yet — see Network panel' : 'Start the server';
+    $('net-public-addr').textContent = '—';
+  }
+  $('net-upnp-status').textContent = info.upnp
+    ? (info.upnp.ok ? '✔ Port mapped on router' : '✘ ' + (info.upnp.error || 'Failed'))
+    : 'Unknown';
+}
+
+function renderServerList() {
+  const wrap = $('server-list');
+  wrap.innerHTML = '';
+  if (!state.servers.length) {
+    wrap.innerHTML = '<div class="empty-list">No servers yet.<br>Create your first one →</div>';
+    return;
+  }
+  for (const s of state.servers) {
+    const div = document.createElement('div');
+    div.className = 'server-item' + (s.id === state.editing ? ' selected' : '');
+    const running = state.running.id === s.id && state.running.state !== 'offline';
+    div.innerHTML = `<div class="si-name"><span class="dot ${running ? state.running.state : 'offline'}"></span>${s.name}</div>
+      <div class="si-meta">${s.type === 'paper' ? 'Paper' : 'Vanilla'} ${s.version} · port ${s.port} · ${(s.ramMb / 1024).toFixed(0)} GB</div>`;
+    div.onclick = () => fillForm(s);
+    wrap.appendChild(div);
+  }
+}
+
+// ---------- server form ----------
+let versionCache = {};
+async function loadVersions(type) {
+  const sel = $('f-version');
+  sel.innerHTML = '<option>Loading…</option>';
+  try {
+    if (!versionCache[type]) versionCache[type] = await mc.getVersions(type);
+    sel.innerHTML = '';
+    for (const v of versionCache[type]) {
+      const o = document.createElement('option');
+      o.value = v; o.textContent = v;
+      sel.appendChild(o);
+    }
+  } catch (e) {
+    sel.innerHTML = '<option>Failed to load — check internet</option>';
+    toast('Could not fetch versions: ' + e.message, 'err');
+  }
+}
+
+function fillForm(s) {
+  state.editing = s ? s.id : null;
+  renderServerList();
+  $('form-title').textContent = s ? `Edit — ${s.name}` : 'Create a server';
+  $('form-submit').textContent = s ? 'Save changes' : 'Create server';
+  $('form-cancel').hidden = !s;
+  $('form-delete').hidden = !s;
+  $('eula-row').style.display = s ? 'none' : '';
+  $('f-type').disabled = !!s;
+  $('f-version').disabled = !!s;
+
+  state.worldImport = null;
+  $('world-picked').hidden = true;
+  $('btn-reset-world').hidden = true;
+  if (s) {
+    $('world-status').textContent = 'Checking…';
+    refreshWorldStatus(s.id);
+  } else {
+    $('world-status').textContent = 'A new world will be generated on first start';
+  }
+
+  if (s) {
+    $('f-name').value = s.name;
+    $('f-type').value = s.type;
+    if (versionCache[s.type]) {
+      $('f-version').innerHTML = `<option>${s.version}</option>`;
+    } else {
+      $('f-version').innerHTML = `<option>${s.version}</option>`;
+    }
+    $('f-port').value = s.port;
+    $('f-motd').value = s.motd;
+    $('f-gamemode').value = s.gamemode;
+    $('f-difficulty').value = s.difficulty;
+    $('f-maxplayers').value = s.maxPlayers;
+    $('f-viewdistance').value = s.viewDistance;
+    $('f-spawnprot').value = s.spawnProtection;
+    $('f-seed').value = s.seed || '';
+    $('f-ram').value = Math.round(s.ramMb / 1024);
+    $('ram-value').textContent = $('f-ram').value + ' GB';
+    $('f-pvp').checked = s.pvp;
+    $('f-onlinemode').checked = s.onlineMode;
+    $('f-whitelist').checked = s.whitelist;
+  } else {
+    $('server-form').reset();
+    $('f-port').value = 25565;
+    $('f-ram').value = 4;
+    $('ram-value').textContent = '4 GB';
+    $('f-pvp').checked = true;
+    $('f-onlinemode').checked = true;
+    $('f-difficulty').value = 'normal';
+    loadVersions($('f-type').value);
+  }
+}
+
+async function refreshWorldStatus(id) {
+  try {
+    const w = await mc.worldInfo(id);
+    $('world-status').textContent = w.exists
+      ? (w.source ? `Custom map: ${w.source}` : 'Generated world') +
+        (w.backups.length ? ` · ${w.backups.length} backup(s)` : '')
+      : 'No world yet — will generate on first start';
+    $('btn-reset-world').hidden = !w.exists;
+  } catch { $('world-status').textContent = '—'; }
+}
+
+function formConfig() {
+  return {
+    name: $('f-name').value.trim(),
+    type: $('f-type').value,
+    version: $('f-version').value,
+    port: Number($('f-port').value),
+    motd: $('f-motd').value.trim() || 'A Minecraft Server',
+    gamemode: $('f-gamemode').value,
+    difficulty: $('f-difficulty').value,
+    maxPlayers: Number($('f-maxplayers').value),
+    viewDistance: Number($('f-viewdistance').value),
+    spawnProtection: Number($('f-spawnprot').value),
+    seed: $('f-seed').value.trim(),
+    ramMb: Number($('f-ram').value) * 1024,
+    pvp: $('f-pvp').checked,
+    onlineMode: $('f-onlinemode').checked,
+    whitelist: $('f-whitelist').checked,
+  };
+}
+
+// ---------- events ----------
+function bind() {
+  // nav
+  document.querySelectorAll('.nav-item').forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll('.nav-item').forEach((x) => x.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      $('panel-' + b.dataset.panel).classList.add('active');
+    };
+  });
+
+  $('dash-server-select').onchange = (e) => { state.selected = e.target.value; renderStats(); renderStatus(); renderMetrics(); };
+
+  $('btn-restart').onclick = async () => {
+    const id = state.selected;
+    if (!id) return;
+    $('btn-restart').disabled = true;
+    try {
+      sysLine('Restarting server…');
+      await mc.restartServer(id);
+    } catch (e) { toast(e.message, 'err'); }
+  };
+
+  $('btn-start').onclick = async () => {
+    const id = state.selected;
+    if (!id) return toast('Create a server first', 'err');
+    $('btn-start').disabled = true;
+    try {
+      sysLine('Starting server…');
+      await mc.startServer(id);
+    } catch (e) {
+      toast(e.message, 'err');
+      sysLine('Start failed: ' + e.message);
+      renderStatus();
+    }
+  };
+  $('btn-stop').onclick = async () => {
+    try { await mc.stopServer(state.running.id || state.selected); } catch (e) { toast(e.message, 'err'); }
+  };
+
+  // copy buttons
+  document.querySelectorAll('.copy-btn').forEach((b) => {
+    b.onclick = () => {
+      const v = $(b.dataset.copy).textContent.trim();
+      if (/^[\w.-]+:\d+$/.test(v)) { navigator.clipboard.writeText(v); toast('Copied: ' + v); }
+      else toast('Nothing to copy yet', 'err');
+    };
+  });
+
+  // servers form
+  $('btn-new-server').onclick = () => fillForm(null);
+  $('f-type').onchange = (e) => loadVersions(e.target.value);
+  $('f-ram').oninput = (e) => $('ram-value').textContent = e.target.value + ' GB';
+  $('eula-link').onclick = (e) => { e.preventDefault(); mc.openUrl('https://aka.ms/MinecraftEULA'); };
+  $('form-cancel').onclick = () => fillForm(null);
+  $('btn-pick-world').onclick = async () => {
+    const p = await mc.pickPath({
+      title: 'Choose a map (.zip or world folder)',
+      properties: ['openFile', 'openDirectory'],
+      filters: [{ name: 'Minecraft map', extensions: ['zip'] }],
+    });
+    if (!p) return;
+    if (state.editing) {
+      const w = await mc.worldInfo(state.editing);
+      if (w.exists && !confirm('Replace the current world? It will be moved to a backup.')) return;
+      try {
+        const r = await mc.importWorld(state.editing, p);
+        toast(`Map "${r.name}" imported`);
+        refreshWorldStatus(state.editing);
+      } catch (e) { toast(e.message, 'err'); }
+    } else {
+      state.worldImport = p;
+      $('world-picked').hidden = false;
+      $('world-picked').textContent = 'Will import after creation: ' + p.split(/[\\/]/).pop();
+    }
+  };
+  $('btn-reset-world').onclick = async () => {
+    if (!state.editing) return;
+    if (!confirm('Delete the current world? A fresh one generates on next start (your seed applies).')) return;
+    try {
+      await mc.resetWorld(state.editing);
+      toast('World reset');
+      refreshWorldStatus(state.editing);
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  $('form-delete').onclick = async () => {
+    if (!state.editing) return;
+    const s = state.servers.find((x) => x.id === state.editing);
+    if (!confirm(`Delete "${s.name}" and all its worlds? This cannot be undone.`)) return;
+    try {
+      await mc.deleteServer(state.editing);
+      toast('Server deleted');
+      fillForm(null);
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  $('server-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const cfg = formConfig();
+    if (!cfg.name) return toast('Name your server', 'err');
+    if (state.editing) {
+      try {
+        const s = await mc.updateServer(state.editing, cfg);
+        toast('Saved "' + s.name + '"');
+        fillForm(null);
+      } catch (e2) { toast(e2.message, 'err'); }
+      return;
+    }
+    if (!$('f-eula').checked) return toast('You must agree to the Minecraft EULA', 'err');
+    if (!cfg.version || cfg.version.includes('…') || cfg.version.includes('Failed')) return toast('Pick a version', 'err');
+    $('form-submit').disabled = true;
+    try {
+      const s = await mc.createServer(cfg);
+      toast(`Server "${s.name}" created!`, 'ok');
+      sysLine(`Created ${s.type} ${s.version} server "${s.name}"`);
+      if (state.worldImport) {
+        sysLine('Importing map…');
+        try {
+          const r = await mc.importWorld(s.id, state.worldImport);
+          toast(`Map "${r.name}" imported`);
+        } catch (e2) { toast('Map import failed: ' + e2.message, 'err'); }
+        state.worldImport = null;
+      }
+      state.selected = s.id;
+      fillForm(null);
+    } catch (e2) {
+      toast(e2.message, 'err');
+    } finally {
+      $('form-submit').disabled = false;
+    }
+  };
+
+  // console
+  const sendCmd = () => {
+    const inp = $('console-input');
+    const cmd = inp.value.trim();
+    if (!cmd) return;
+    if (state.running.state !== 'online' && state.running.state !== 'starting') {
+      return toast('No server is running', 'err');
+    }
+    mc.sendCommand(cmd);
+    sysLine('> ' + cmd);
+    inp.value = '';
+  };
+  $('console-send').onclick = sendCmd;
+  $('console-input').onkeydown = (e) => { if (e.key === 'Enter') sendCmd(); };
+  $('console-clear').onclick = () => { $('console-log').innerHTML = ''; };
+  document.querySelectorAll('.chip').forEach((c) => {
+    c.onclick = () => {
+      if (state.running.state !== 'online') return toast('No server is running', 'err');
+      mc.sendCommand(c.dataset.cmd);
+      sysLine('> ' + c.dataset.cmd);
+    };
+  });
+
+  // network
+  $('net-refresh-ip').onclick = async () => {
+    $('net-public-ip').textContent = '…';
+    $('net-public-ip').textContent = (await mc.getPublicIp()) || 'unavailable';
+  };
+  $('btn-upnp-map').onclick = async () => {
+    const s = state.servers.find((x) => x.id === state.selected);
+    const port = s ? s.port : 25565;
+    $('net-upnp-status').textContent = 'Mapping…';
+    const r = await mc.upnpMap(port);
+    $('net-upnp-status').textContent = r.ok ? `✔ Mapped port ${port} (public IP ${r.publicIp || '?'})` : '✘ ' + r.error;
+    if (r.ok && r.publicIp) {
+      $('net-public-addr').textContent = `${r.publicIp}:${port}`;
+      $('public-addr').textContent = `${r.publicIp}:${port}`;
+    }
+  };
+  $('btn-upnp-unmap').onclick = async () => {
+    await mc.upnpUnmap();
+    $('net-upnp-status').textContent = 'Not mapped';
+  };
+  $('net-tunnel-provider').onchange = async (e) => {
+    const v = e.target.value;
+    await mc.saveSettings({ tunnelProvider: v === 'auto' ? 'auto' : v });
+    $('playit-steps').hidden = v !== 'playit';
+    $('s-tunnelfb').checked = v !== 'none';
+    $('s-tunnelfb').disabled = v === 'auto';
+    if (v !== 'auto') $('s-tunnelfb').disabled = false;
+  };
+  $('btn-tunnel-start').onclick = async () => {
+    const s = state.servers.find((x) => x.id === state.selected);
+    const port = s ? s.port : 25565;
+    const v = $('net-tunnel-provider').value;
+    const provider = v === 'auto' ? 'pinggy' : v;
+    if (provider === 'none') return toast('Pick a tunnel provider', 'err');
+    $('net-tunnel-status').textContent = 'Starting…';
+    try {
+      const r = await mc.tunnelStart(provider, port);
+      $('net-tunnel-status').textContent = r.address ? `Active: ${r.address}` : 'Running (waiting for address…)';
+      if (r.address) { $('net-public-addr').textContent = r.address; $('public-addr').textContent = r.address; }
+    } catch (e2) {
+      $('net-tunnel-status').textContent = 'Failed: ' + e2.message;
+    }
+  };
+  $('btn-tunnel-stop').onclick = async () => {
+    await mc.tunnelStop();
+    $('net-tunnel-status').textContent = 'Inactive';
+  };
+  $('playit-open-claim').onclick = () => {
+    const u = $('playit-claim-url').textContent;
+    if (u && u.startsWith('https://')) mc.openUrl(u);
+  };
+  $('btn-firewall').onclick = async () => {
+    const r = await mc.firewallAllow();
+    toast(r.ok ? 'Firewall rule added (or already existed)' : r.error, r.ok ? 'ok' : 'err');
+  };
+
+  // settings
+  $('s-autostart').onchange = (e) => mc.saveSettings({ autoStart: e.target.checked });
+  $('s-upnp').onchange = (e) => mc.saveSettings({ upnpEnabled: e.target.checked });
+  $('s-tunnelfb').onchange = (e) => mc.saveSettings({ tunnelProvider: e.target.checked ? 'auto' : 'none' });
+  $('set-open-folder').onclick = () => mc.openPath('root');
+  $('open-folder').onclick = () => mc.openPath('root');
+}
+
+// ---------- backend events ----------
+mc.on('console', (d) => appendConsole(d.text, d.isErr));
+mc.on('tick', (t) => {
+  if (t.running) {
+    const keep = state.running;
+    state.running = { ...keep, ...t.running };
+    renderStatus();
+  }
+  renderMetrics(t.running, t.metrics);
+});
+mc.on('server-status', (d) => {
+  if (d.servers) state.servers = d.servers;
+  if (d.state === 'offline') {
+    state.running = { state: 'offline' };
+    renderNetwork({ lan: state.netInfo.lan, public: null, tunnel: null, upnp: { mapped: false } });
+    $('net-tunnel-status').textContent = 'Inactive';
+    renderMetrics();
+  } else {
+    state.running = { ...state.running, ...d, state: d.state };
+    if (d.state === 'online' && !state.running.startedAt) state.running.startedAt = Date.now();
+    if (d.state === 'online') sysLine('Server is online! Share the public address with friends.');
+  }
+  renderStatus();
+  renderServerList();
+});
+mc.on('servers', (list) => { state.servers = list; renderServerSelect(); renderServerList(); renderStats(); });
+mc.on('progress', (d) => showProgress(d.phase, d.downloaded, d.total));
+mc.on('network', (info) => renderNetwork(info));
+mc.on('tunnel-claim', ({ url }) => {
+  $('playit-claim-row').hidden = false;
+  $('playit-claim-url').textContent = url;
+  $('playit-steps').hidden = false;
+  toast('playit: open the claim link to connect your free account');
+});
+mc.on('tunnel-status', (t) => {
+  if (!t) return;
+  if (t.active) {
+    $('net-tunnel-status').textContent = t.address ? `Active: ${t.address}` : 'Running (waiting for address…)';
+    if (t.address) { $('net-public-addr').textContent = t.address; $('public-addr').textContent = t.address; }
+    if (t.claimUrl) { $('playit-claim-row').hidden = false; $('playit-claim-url').textContent = t.claimUrl; $('playit-steps').hidden = false; }
+  } else {
+    $('net-tunnel-status').textContent = 'Inactive';
+  }
+});
+
+// ---------- init ----------
+(async function init() {
+  bind();
+  const s = await mc.getState();
+  state.servers = s.servers;
+  state.running = s.running;
+  state.settings = s.settings;
+  state.lanIp = s.lanIp;
+  state.selected = s.settings.activeServerId || (s.servers[0] && s.servers[0].id) || null;
+
+  // platform-specific labels
+  if (s.platform === 'darwin') {
+    $('firewall-title').textContent = 'macOS Firewall';
+    $('firewall-text').textContent = "macOS may ask to allow incoming Java connections the first time a server starts. If friends can't connect, click below once (asks for your password).";
+    document.querySelector('label.toggle.big').childNodes[2].textContent = ' Start at login';
+  }
+
+  $('ram-max-label').textContent = Math.min(16, Math.floor(s.totalMemMb / 1024 / 2)) + ' GB';
+  $('f-ram').max = Math.max(4, Math.min(32, Math.floor(s.totalMemMb / 1024 / 2)));
+  $('s-autostart').checked = !!s.settings.autoStart;
+  $('s-upnp').checked = s.settings.upnpEnabled !== false;
+  $('s-tunnelfb').checked = s.settings.tunnelProvider !== 'none';
+  $('s-tunnelfb').disabled = s.settings.tunnelProvider === 'auto';
+  $('net-tunnel-provider').value = s.settings.tunnelProvider || 'auto';
+  $('net-public-ip').textContent = '—';
+  $('set-root').textContent = s.root;
+  $('console-server-name').textContent = '';
+  $('playit-steps').hidden = $('net-tunnel-provider').value !== 'playit';
+  document.querySelectorAll('.playit-port').forEach((e) => e.textContent = '25565');
+
+  // java info
+  const jl = [];
+  if (s.java.system) jl.push(`System Java ${s.java.system.major}`);
+  for (const r of s.java.managed) jl.push(`Bundled JRE ${r.major || '?'} (${r.name})`);
+  $('java-list').textContent = jl.length ? jl.join(' · ') : 'None yet — downloaded automatically on first start.';
+
+  if (s.tunnel && s.tunnel.active) {
+    $('net-tunnel-status').textContent = s.tunnel.address ? `Active: ${s.tunnel.address}` : 'Running';
+    if (s.tunnel.claimUrl) { $('playit-claim-row').hidden = false; $('playit-claim-url').textContent = s.tunnel.claimUrl; $('playit-steps').hidden = false; }
+  }
+  $('net-upnp-status').textContent = s.upnp && s.upnp.mapped ? `✔ Port ${s.upnp.port} mapped` : 'Not mapped';
+
+  renderServerSelect();
+  renderStatus();
+  renderStats();
+  renderServerList();
+  fillForm(null);
+  mc.getPublicIp().then((ip) => { $('net-public-ip').textContent = ip || 'unavailable'; });
+  sysLine('Minecraft Server Manager ready. Create a server, hit Start, share the address.');
+})();
