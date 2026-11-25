@@ -1,0 +1,15 @@
+INSTALL ON WINDOWS
+==================
+
+1. Double-click  MCServerManager-Setup-1.0.0.exe
+2. Click through the installer (Next -> Install -> Finish).
+   It installs to %LOCALAPPDATA%\Programs\MCServerManager
+   — no admin rights needed.
+3. It creates:
+     - a Desktop shortcut  "Minecraft Server Manager"
+     - a Start Menu entry  "Minecraft Server Manager"
+     - an Add/Remove Programs entry (for uninstalling)
+4. If Windows SmartScreen pops up, click "More info" -> "Run anyway"
+   (the installer is unsigned — it's your own build).
+5. Launch the app from the new shortcut. Nothing else to install —
+   Java downloads automatically the first time you start a server.

@@ -1,0 +1,21 @@
+INSTALL ON MAC
+==============
+
+1. Copy  MCServerManager-Mac.tar.gz  to your Mac
+   (USB drive, AirDrop — anything).
+2. Double-click the .tar.gz on the Mac — it extracts a folder
+   called MCServerManager-Mac containing:
+     - Install.command                      <- the installer
+     - Minecraft Server Manager (Apple Silicon).app
+     - Minecraft Server Manager (Intel).app
+     - READ ME FIRST.txt
+3. Double-click Install.command. It picks the right app for
+   your chip, copies it to /Applications, and opens it.
+   Done — it's now a normal Mac app (Spotlight, Launchpad, Dock).
+
+If macOS won't open Install.command or says the app is "damaged",
+run this once in Terminal:
+    xattr -cr "/Applications/Minecraft Server Manager.app"
+
+The app stores servers/worlds in ~/Documents/MCServerManager —
+safe to replace the app later, your data survives.
