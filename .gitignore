@@ -1,6 +1,8 @@
 node_modules/
 dist/
 downloads/
+Windows/Install/
+Mac/Install/
 runtime/
 servers/
 tools/nsis-bundle/
