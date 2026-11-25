@@ -151,6 +151,32 @@ tunnels.on('address', ({ address }) =>
 tunnels.on('claim', ({ url }) => send('tunnel-claim', { url }));
 tunnels.on('address', ({ provider, address }) => send('tunnel-status', tunnels.status()));
 tunnels.on('exit', () => send('tunnel-status', tunnels.status()));
+tunnels.on('link', (st) => {
+  send('playit-link', st);
+  if (st.status === 'done') startTunnelsPoll();
+});
+
+// Poll the playit account for tunnels so the Network panel can show each
+// server's public address without the user pasting anything.
+let tunnelsPoll = null;
+let cachedTunnels = [];
+async function refreshTunnels() {
+  try { cachedTunnels = await tunnels.listTunnels(); }
+  catch { /* keep last good list */ }
+  send('playit-state', playitState());
+  return cachedTunnels;
+}
+function playitState() {
+  return { ...tunnels.linkStatus(), tunnels: cachedTunnels };
+}
+function startTunnelsPoll() {
+  if (tunnelsPoll) return;
+  tunnelsPoll = setInterval(() => {
+    if (!tunnels.playitClaimed()) return;
+    refreshTunnels();
+  }, 12000);
+  refreshTunnels();
+}
 
 // ---------- Window ----------
 function createWindow() {
@@ -197,6 +223,7 @@ function reapOrphans() {
 
 app.whenReady().then(() => {
   reapOrphans();
+  if (tunnels.playitClaimed()) startTunnelsPoll();
   createWindow();
   if (servers.status().state !== 'offline') startTick();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
@@ -277,6 +304,10 @@ ipcMain.handle('save-settings', (_e, patch) => {
 ipcMain.handle('tunnel-start', async (_e, provider, port) => tunnels.start(provider, port, progress));
 ipcMain.handle('tunnel-stop', async () => tunnels.stop());
 ipcMain.handle('tunnel-status', async () => tunnels.status());
+ipcMain.handle('playit-state', async () => playitState());
+ipcMain.handle('playit-link-start', async () => tunnels.linkStart(progress));
+ipcMain.handle('playit-link-cancel', async () => tunnels.linkCancel());
+ipcMain.handle('playit-refresh', async () => refreshTunnels());
 
 ipcMain.handle('upnp-map', async (_e, port) => {
   const r = await network.upnpMap(port);

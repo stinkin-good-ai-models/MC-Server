@@ -269,12 +269,36 @@
             </select>
           </label>
           <div class="kv"><span>Status</span><b id="net-tunnel-status">Inactive</b></div>
-          <div class="kv" id="playit-claim-row" hidden>
-            <span>Claim link</span><b class="green" id="playit-claim-url"></b>
-            <button class="btn btn-ghost btn-sm" id="playit-open-claim">Open</button>
-          </div>
-          <div class="playit-steps" id="playit-steps" hidden>
-            <b>playit.gg setup:</b> 1) Open the claim link and sign in (free). 2) In the playit dashboard add a tunnel: Minecraft Java, local port <span class="playit-port">25565</span>. 3) Your public address appears here automatically.
+
+          <div id="playit-setup" hidden>
+            <div class="kv"><span>Account</span><b id="playit-acct">—</b></div>
+
+            <div id="playit-pre-link" hidden>
+              <p class="muted small">Link this PC to a free playit.gg account — done once, works for every server.</p>
+              <button class="btn btn-primary" id="btn-playit-link">Link this PC</button>
+            </div>
+
+            <div id="playit-code-box" hidden>
+              <p class="muted small">Enter this code at <b>playit.gg → New PC</b> (or open the link):</p>
+              <div class="claim-code" id="playit-code">—</div>
+              <div class="btn-row">
+                <button class="btn btn-ghost btn-sm" id="playit-open-link">Open claim page</button>
+                <button class="btn btn-ghost btn-sm copy-btn" data-copy="playit-code">Copy code</button>
+                <button class="btn btn-ghost btn-sm" id="playit-link-cancel">Cancel</button>
+              </div>
+              <p class="muted small" id="playit-waiting">⏳ Waiting for approval on playit.gg…</p>
+            </div>
+
+            <div id="playit-tunlist" hidden>
+              <div class="tun-head"><span>Tunnel</span><span>Local port</span><span>Address</span></div>
+              <div id="playit-tuns"></div>
+              <p class="muted small">Missing one? Create it on <a href="#" id="playit-dash-link">playit.gg → Add Tunnel → Minecraft Java</a> with the local port above — the app detects it automatically.</p>
+            </div>
+
+            <div class="kv" id="playit-claim-row" hidden>
+              <span>Claim link</span><b class="green" id="playit-claim-url"></b>
+              <button class="btn btn-ghost btn-sm" id="playit-open-claim">Open</button>
+            </div>
           </div>
           <div class="btn-row">
             <button class="btn btn-primary" id="btn-tunnel-start">Start tunnel</button>

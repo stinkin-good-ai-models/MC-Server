@@ -496,10 +496,11 @@ function bind() {
   $('net-tunnel-provider').onchange = async (e) => {
     const v = e.target.value;
     await mc.saveSettings({ tunnelProvider: v === 'auto' ? 'auto' : v });
-    $('playit-steps').hidden = v !== 'playit';
+    $('playit-setup').hidden = v !== 'playit';
     $('s-tunnelfb').checked = v !== 'none';
     $('s-tunnelfb').disabled = v === 'auto';
     if (v !== 'auto') $('s-tunnelfb').disabled = false;
+    if (v === 'playit') mc.playitRefresh();
   };
   $('btn-tunnel-start').onclick = async () => {
     const s = state.servers.find((x) => x.id === state.selected);
@@ -524,6 +525,22 @@ function bind() {
     const u = $('playit-claim-url').textContent;
     if (u && u.startsWith('https://')) mc.openUrl(u);
   };
+  // playit in-app account linking
+  $('btn-playit-link').onclick = async () => {
+    $('btn-playit-link').disabled = true;
+    try { await mc.playitLinkStart(); }
+    catch (e) { toast('playit link failed: ' + e.message, 'err'); }
+    finally { $('btn-playit-link').disabled = false; }
+  };
+  $('playit-link-cancel').onclick = () => mc.playitLinkCancel();
+  $('playit-open-link').onclick = () => {
+    if (playit.link && playit.link.url) mc.openUrl(playit.link.url);
+  };
+  $('playit-code-box').querySelector('[data-copy="playit-code"]').onclick = async () => {
+    const c = $('playit-code').textContent.trim();
+    if (c && c !== '—') { await navigator.clipboard.writeText(c); toast('Copied: ' + c); }
+  };
+  $('playit-dash-link').onclick = (e) => { e.preventDefault(); mc.openUrl('https://playit.gg/account'); };
   $('btn-firewall').onclick = async () => {
     const r = await mc.firewallAllow();
     toast(r.ok ? 'Firewall rule added (or already existed)' : r.error, r.ok ? 'ok' : 'err');
@@ -537,7 +554,60 @@ function bind() {
   $('open-folder').onclick = () => mc.openPath('root');
 }
 
+// ---------- playit account state ----------
+let playit = { installed: false, claimed: false, link: null, tunnels: [] };
+
+function renderPlayit() {
+  const isPlayit = $('net-tunnel-provider').value === 'playit';
+  $('playit-setup').hidden = !isPlayit;
+  if (!isPlayit) return;
+  const waiting = playit.link && playit.link.status === 'waiting';
+  $('playit-acct').textContent = playit.claimed
+    ? '✔ Linked'
+    : playit.installed ? 'Not linked' : 'Agent not installed';
+  $('playit-acct').className = playit.claimed ? 'green' : '';
+  $('playit-pre-link').hidden = playit.claimed || waiting;
+  $('btn-playit-link').textContent = playit.installed ? 'Link this PC' : 'Install agent & link';
+  $('playit-code-box').hidden = !waiting;
+  if (waiting) $('playit-code').textContent = playit.link.code;
+  $('playit-tunlist').hidden = !playit.claimed;
+  if (playit.claimed) {
+    const wrap = $('playit-tuns');
+    wrap.innerHTML = '';
+    if (!playit.tunnels.length) {
+      const row = document.createElement('div');
+      row.className = 'tun-row';
+      const cell = document.createElement('span');
+      cell.className = 'tun-none';
+      cell.textContent = 'No tunnels on the account yet';
+      row.appendChild(cell);
+      wrap.appendChild(row);
+    }
+    for (const t of playit.tunnels) {
+      const row = document.createElement('div');
+      row.className = 'tun-row';
+      const name = document.createElement('span');
+      name.textContent = t.name || 'tunnel';
+      const port = document.createElement('span');
+      port.className = 'small-mono';
+      port.textContent = t.localPort != null ? ':' + t.localPort : '—';
+      const addr = document.createElement('span');
+      if (t.address) { addr.className = 'tun-addr'; addr.textContent = t.address; }
+      else { addr.className = 'tun-none'; addr.textContent = t.allocStatus === 'pending' ? 'Allocating…' : 'No address'; }
+      row.append(name, port, addr);
+      wrap.appendChild(row);
+    }
+  }
+}
+
 // ---------- backend events ----------
+mc.on('playit-state', (st) => { Object.assign(playit, st); renderPlayit(); });
+mc.on('playit-link', (link) => {
+  playit.link = link;
+  if (link.status === 'done') { playit.claimed = true; toast('playit account linked ✔'); mc.playitRefresh(); }
+  if (link.status === 'failed') toast('playit linking failed', 'err');
+  renderPlayit();
+});
 mc.on('console', (d) => appendConsole(d.text, d.isErr));
 mc.on('tick', (t) => {
   if (t.running) {
@@ -568,7 +638,6 @@ mc.on('network', (info) => renderNetwork(info));
 mc.on('tunnel-claim', ({ url }) => {
   $('playit-claim-row').hidden = false;
   $('playit-claim-url').textContent = url;
-  $('playit-steps').hidden = false;
   toast('playit: open the claim link to connect your free account');
 });
 mc.on('tunnel-status', (t) => {
@@ -576,7 +645,7 @@ mc.on('tunnel-status', (t) => {
   if (t.active) {
     $('net-tunnel-status').textContent = t.address ? `Active: ${t.address}` : 'Running (waiting for address…)';
     if (t.address) { $('net-public-addr').textContent = t.address; $('public-addr').textContent = t.address; }
-    if (t.claimUrl) { $('playit-claim-row').hidden = false; $('playit-claim-url').textContent = t.claimUrl; $('playit-steps').hidden = false; }
+    if (t.claimUrl) { $('playit-claim-row').hidden = false; $('playit-claim-url').textContent = t.claimUrl; }
   } else {
     $('net-tunnel-status').textContent = 'Inactive';
   }
@@ -609,7 +678,7 @@ mc.on('tunnel-status', (t) => {
   $('net-public-ip').textContent = '—';
   $('set-root').textContent = s.root;
   $('console-server-name').textContent = '';
-  $('playit-steps').hidden = $('net-tunnel-provider').value !== 'playit';
+  $('playit-setup').hidden = $('net-tunnel-provider').value !== 'playit';
   document.querySelectorAll('.playit-port').forEach((e) => e.textContent = '25565');
 
   // java info
@@ -620,9 +689,10 @@ mc.on('tunnel-status', (t) => {
 
   if (s.tunnel && s.tunnel.active) {
     $('net-tunnel-status').textContent = s.tunnel.address ? `Active: ${s.tunnel.address}` : 'Running';
-    if (s.tunnel.claimUrl) { $('playit-claim-row').hidden = false; $('playit-claim-url').textContent = s.tunnel.claimUrl; $('playit-steps').hidden = false; }
+    if (s.tunnel.claimUrl) { $('playit-claim-row').hidden = false; $('playit-claim-url').textContent = s.tunnel.claimUrl; }
   }
   $('net-upnp-status').textContent = s.upnp && s.upnp.mapped ? `✔ Port ${s.upnp.port} mapped` : 'Not mapped';
+  mc.playitState().then((st) => { Object.assign(playit, st); renderPlayit(); });
 
   renderServerSelect();
   renderStatus();

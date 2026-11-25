@@ -9,3 +9,7 @@ settings.json
 *.log
 *.png
 !assets/*.png
+
+tools/playit.exe
+tools/playit
+*.part

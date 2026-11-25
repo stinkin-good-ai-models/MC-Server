@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld('mc', {
   tunnelStart: (provider, port) => invoke('tunnel-start', provider, port),
   tunnelStop: () => invoke('tunnel-stop'),
   tunnelStatus: () => invoke('tunnel-status'),
+  playitState: () => invoke('playit-state'),
+  playitLinkStart: () => invoke('playit-link-start'),
+  playitLinkCancel: () => invoke('playit-link-cancel'),
+  playitRefresh: () => invoke('playit-refresh'),
   upnpMap: (port) => invoke('upnp-map', port),
   upnpUnmap: () => invoke('upnp-unmap'),
   firewallAllow: () => invoke('firewall-allow'),
@@ -28,7 +32,7 @@ contextBridge.exposeInMainWorld('mc', {
   openUrl: (url) => invoke('open-url', url),
 
   on: (channel, cb) => {
-    const valid = ['console', 'server-status', 'servers', 'progress', 'network', 'tunnel-claim', 'tunnel-status', 'tick'];
+    const valid = ['console', 'server-status', 'servers', 'progress', 'network', 'tunnel-claim', 'tunnel-status', 'tick', 'playit-state', 'playit-link'];
     if (!valid.includes(channel)) return;
     const listener = (_e, data) => cb(data);
     ipcRenderer.on(channel, listener);

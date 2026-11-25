@@ -241,6 +241,25 @@ input[type="range"] { width: 100%; accent-color: var(--green); margin-top: 8px; 
 .kv b { font-family: var(--mono); font-size: 13px; font-weight: 600; word-break: break-all; }
 .net-grid label { margin: 10px 0; }
 .playit-steps { font-size: 12px; color: var(--muted); background: #0d1420; border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; margin-top: 10px; line-height: 1.6; }
+.claim-code {
+  font-family: var(--mono); font-size: 22px; font-weight: 700; letter-spacing: 4px;
+  text-align: center; padding: 12px; margin: 8px 0 4px;
+  background: #0d1420; border: 1px solid var(--border); border-radius: 9px;
+  color: var(--accent, #3fd97f); user-select: all;
+}
+.tun-head {
+  display: grid; grid-template-columns: 1fr 80px 1.4fr; gap: 8px;
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px;
+  color: var(--muted); padding: 10px 0 4px; border-bottom: 1px solid var(--border);
+}
+.tun-row {
+  display: grid; grid-template-columns: 1fr 80px 1.4fr; gap: 8px;
+  align-items: center; padding: 7px 0; font-size: 12.5px;
+  border-bottom: 1px solid var(--border);
+}
+.tun-row:last-child { border-bottom: none; }
+.tun-row .tun-addr { font-family: var(--mono); color: var(--green, #3fd97f); word-break: break-all; }
+.tun-row .tun-none { color: var(--muted); font-style: italic; }
 
 /* ---------- Progress bar ---------- */
 #progress-bar {

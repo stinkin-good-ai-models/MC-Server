@@ -1,11 +1,20 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFileSync } = require('child_process');
+const os = require('os');
+const https = require('https');
+const { spawn, execFile, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 const { DIRS, IS_WIN, IS_MAC } = require('./paths');
 const { getJson, downloadFile } = require('./download');
 
 const PLAYIT_EXE = path.join(DIRS.tools, IS_WIN ? 'playit.exe' : 'playit');
+// Where the playit agent stores its claimed secret (platform config dir).
+const PLAYIT_SECRET_FILE = IS_WIN
+  ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData/Local'), 'playit_gg', 'playit.toml')
+  : IS_MAC
+    ? path.join(os.homedir(), 'Library', 'Application Support', 'playit_gg', 'playit.toml')
+    : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'playit_gg', 'playit.toml');
+const PLAYIT_API = 'https://api.playit.gg';
 const SSH_EXE = IS_WIN
   ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe')
   : '/usr/bin/ssh';
@@ -39,7 +48,7 @@ async function latestGhAsset(repo, matchRegex) {
 async function ensurePlayit(onProgress) {
   if (fs.existsSync(PLAYIT_EXE)) return PLAYIT_EXE;
   if (IS_WIN) {
-    const asset = await latestGhAsset('playit-cloud/playit-agent', /^playit-windows-x86_64-signed\.exe$/);
+    const asset = await latestGhAsset('playit-cloud/playit-agent', /^playit-windows-x86_64\.exe$/);
     await downloadFile(asset.url, PLAYIT_EXE, (d, t) => onProgress && onProgress('download-playit', d, t));
   } else {
     const asset = await latestGhAsset('playit-cloud/playit-agent', /^playit-macos-universal\.tar\.gz$/);
@@ -63,10 +72,31 @@ async function ensurePlayit(onProgress) {
   return PLAYIT_EXE;
 }
 
+// ---------- playit account API (agent-key auth) ----------
+function playitApi(ep, data) {
+  const key = module.exports.playitReadSecret();
+  if (!key) return Promise.reject(new Error('playit agent not linked yet'));
+  return new Promise((resolve, reject) => {
+    const req = https.request(PLAYIT_API + ep, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'agent-key ' + key, 'User-Agent': 'MCServerManager/1.0' },
+    }, (r) => {
+      let b = '';
+      r.on('data', (c) => b += c);
+      r.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(null); } });
+    });
+    req.on('error', reject);
+    req.setTimeout(15000, () => req.destroy(new Error('timeout')));
+    req.end(JSON.stringify(data || {}));
+  });
+}
+
 class TunnelManager extends EventEmitter {
   constructor() {
     super();
     this.active = null; // { provider, proc, address, claimUrl }
+    this.linkProc = null;
+    this.linkState = null; // { code, url, status: waiting|done|failed|cancelled }
   }
 
   async start(provider, port, onProgress) {
@@ -174,6 +204,109 @@ class TunnelManager extends EventEmitter {
       claimUrl: this.active.claimUrl || null,
     };
   }
+
+  // ---------- playit account linking (in-app claim flow) ----------
+  async linkStart(onProgress) {
+    await ensurePlayit(onProgress);
+    if (this.linkProc) return this.linkState; // already waiting
+    if (module.exports.playitClaimed()) {
+      this.linkState = { code: null, url: null, status: 'done' };
+      this.emit('link', this.linkState);
+      return this.linkState;
+    }
+    const code = await new Promise((resolve, reject) => {
+      execFile(PLAYIT_EXE, ['claim', 'generate'], { timeout: 20000 }, (e, out) => {
+        const m = (out || '').trim().match(/^([a-z0-9]{6,})$/im);
+        if (e || !m) return reject(new Error('Could not generate a claim code'));
+        resolve(m[1]);
+      });
+    });
+    const proc = spawn(PLAYIT_EXE, ['claim', 'exchange', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.linkProc = proc;
+    this.linkState = { code, url: `https://playit.gg/claim/${code}`, status: 'waiting' };
+    this.emit('link', this.linkState);
+    let buf = '';
+    const onData = (c) => {
+      buf += c.toString();
+      const secs = [...buf.matchAll(/\b([0-9a-f]{64})\b/g)].map((m) => m[1]);
+      if (secs.length) this._linkFinish(secs[secs.length - 1]);
+    };
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', onData);
+    proc.on('exit', () => {
+      this.linkProc = null;
+      if (this.linkState && this.linkState.status === 'waiting') {
+        this.linkState.status = 'failed';
+        this.emit('link', this.linkState);
+      }
+    });
+    setTimeout(() => { // give up after 10 min
+      if (this.linkProc === proc) { this.linkProc = null; try { proc.kill(); } catch {} }
+    }, 600000).unref();
+    return this.linkState;
+  }
+
+  _linkFinish(secret) {
+    if (this.linkProc) { try { this.linkProc.kill(); } catch {} this.linkProc = null; }
+    try {
+      fs.mkdirSync(path.dirname(PLAYIT_SECRET_FILE), { recursive: true });
+      if (fs.existsSync(PLAYIT_SECRET_FILE)) {
+        try { fs.copyFileSync(PLAYIT_SECRET_FILE, PLAYIT_SECRET_FILE + '.bak'); } catch {}
+      }
+      fs.writeFileSync(PLAYIT_SECRET_FILE, `secret_key = "${secret}"\n`);
+      this.linkState = { ...this.linkState, status: 'done' };
+    } catch (e) {
+      this.linkState = { ...this.linkState, status: 'failed', error: e.message };
+    }
+    this.emit('link', this.linkState);
+  }
+
+  linkCancel() {
+    if (this.linkProc) { try { this.linkProc.kill(); } catch {} this.linkProc = null; }
+    if (this.linkState && this.linkState.status === 'waiting') {
+      this.linkState = { ...this.linkState, status: 'cancelled' };
+      this.emit('link', this.linkState);
+    }
+  }
+
+  linkStatus() {
+    return {
+      installed: module.exports.playitInstalled(),
+      claimed: module.exports.playitClaimed(),
+      link: this.linkState,
+    };
+  }
+
+  // List tunnels from the playit account: [{id,name,localPort,address,active}]
+  async listTunnels() {
+    const r = await playitApi('/tunnels/list', { tunnel_id: null, agent_id: null });
+    const tunnels = r?.data?.tunnels;
+    if (!Array.isArray(tunnels)) throw new Error(r?.data?.message || 'tunnels/list failed');
+    return tunnels.map((t) => {
+      const a = t.alloc?.status === 'allocated' ? t.alloc.data : null;
+      const host = a ? (a.assigned_domain || a.ip_hostname) : null;
+      const addr = host ? (a.port_start && a.port_start !== 25565 ? `${host}:${a.port_start}` : host) : null;
+      return {
+        id: t.id,
+        name: t.name || '',
+        tunnelType: t.tunnel_type || '',
+        localPort: t.origin?.data?.local_port ?? null,
+        address: addr,
+        active: !!t.active && !!a,
+        allocStatus: t.alloc?.status || 'none',
+      };
+    });
+  }
 }
 
 module.exports = new TunnelManager();
+module.exports.PLAYIT_EXE = PLAYIT_EXE;
+module.exports.PLAYIT_SECRET_FILE = PLAYIT_SECRET_FILE;
+module.exports.playitInstalled = () => fs.existsSync(PLAYIT_EXE);
+module.exports.playitReadSecret = () => {
+  try {
+    const m = fs.readFileSync(PLAYIT_SECRET_FILE, 'utf8').match(/secret_key\s*=\s*"([^"]+)"/);
+    return m ? m[1] : null;
+  } catch { return null; }
+};
+module.exports.playitClaimed = () => !!module.exports.playitReadSecret();
