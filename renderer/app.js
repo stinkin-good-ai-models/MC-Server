@@ -727,8 +727,9 @@ mc.on('tunnel-status', (t) => {
     document.querySelector('label.toggle.big').childNodes[2].textContent = ' Start at login';
   }
 
-  $('ram-max-label').textContent = Math.min(16, Math.floor(s.totalMemMb / 1024 / 2)) + ' GB';
-  $('f-ram').max = Math.max(4, Math.min(32, Math.floor(s.totalMemMb / 1024 / 2)));
+  const maxRam = Math.max(8, Math.min(64, Math.floor(s.totalMemMb / 1024) - 4));
+  $('ram-max-label').textContent = maxRam + ' GB';
+  $('f-ram').max = maxRam;
   $('s-autostart').checked = !!s.settings.autoStart;
   $('s-upnp').checked = s.settings.upnpEnabled !== false;
   $('s-tunnelfb').checked = s.settings.tunnelProvider !== 'none';

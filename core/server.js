@@ -267,10 +267,21 @@ class ServerManager extends EventEmitter {
     const java = await ensureJava(cfg.version, cfg.javaMajor, (phase, d, t) => onProgress && onProgress(phase, d, t));
 
     const ram = Math.max(512, Number(cfg.ramMb) || 4096);
-    const args = [
+    // On big heaps (8+ GB) generational ZGC (Java 21+) gives sub-millisecond GC
+    // pauses — no periodic lag spikes at all. Below that, Aikar's tuned G1GC
+    // stays the most efficient collector per GB of heap.
+    const useZgc = ram >= 8192 && (java.major || 0) >= 21;
+    const args = useZgc ? [
+      `-Xms${ram}M`, `-Xmx${ram}M`,
+      '-XX:+UseZGC', '-XX:+ZGenerational',
+      '-XX:+AlwaysPreTouch',        // commit the whole heap at startup → no allocation hitches mid-game
+      '-XX:+PerfDisableSharedMem',
+      '-Dfile.encoding=UTF-8',
+      '-jar', jarPath, 'nogui',
+    ] : [
       `-Xms${ram}M`, `-Xmx${ram}M`,
       '-XX:+UseG1GC', '-XX:+ParallelRefProcEnabled', '-XX:MaxGCPauseMillis=200',
-      '-XX:+UnlockExperimentalVMOptions', '-XX:+DisableExplicitGC',
+      '-XX:+UnlockExperimentalVMOptions', '-XX:+DisableExplicitGC', '-XX:+UseStringDeduplication',
       '-XX:G1NewSizePercent=30', '-XX:G1MaxNewSizePercent=40', '-XX:G1HeapRegionSize=8M',
       '-XX:G1ReservePercent=20', '-XX:G1MixedGCCountTarget=4', '-XX:InitiatingHeapOccupancyPercent=15',
       '-XX:G1MixedGCLiveThresholdPercent=90', '-XX:G1RSetUpdatingPauseTimePercent=5',
@@ -281,6 +292,7 @@ class ServerManager extends EventEmitter {
     ];
 
     const proc = spawn(java.exe, args, { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.emit('console', { id, text: `[manager] Starting Java ${java.major || '?'} — ${(ram / 1024).toFixed(0)} GB heap, ${useZgc ? 'ZGC (spike-free GC)' : 'G1GC (Aikar-tuned)'}\n`, isErr: false });
     this.running = {
       id, proc, cfg, java,
       state: 'starting',
