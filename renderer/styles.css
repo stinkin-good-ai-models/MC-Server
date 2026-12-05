@@ -157,6 +157,8 @@ h1 { font-size: 22px; font-weight: 700; margin-bottom: 20px; letter-spacing: .2p
 .player-tag { background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; font-weight: 600; font-size: 13px; cursor: default; user-select: none; transition: border-color .12s; }
 .player-tag:hover { border-color: var(--green); }
 .player-tag::before { content: "●"; color: var(--green); margin-right: 7px; font-size: 9px; }
+.player-tag.op::after { content: "★"; color: var(--amber); margin-left: 7px; font-size: 10px; }
+.player-tag.op { border-color: rgba(255, 184, 77, .4); }
 .card-hint { float: right; font-size: 11.5px; font-weight: 500; color: var(--muted); }
 
 /* ---------- Player context menu ---------- */

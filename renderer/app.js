@@ -75,8 +75,8 @@ const PLAYER_ACTIONS = [
   { label: 'Gamemode: Adventure', cmd: (p) => `gamemode adventure ${p}` },
   { label: 'Gamemode: Spectator', cmd: (p) => `gamemode spectator ${p}` },
   { sep: true },
-  { label: 'Make operator (allow commands)', cmd: (p) => `op ${p}` },
-  { label: 'Remove operator', cmd: (p) => `deop ${p}` },
+  { label: 'Make operator (allow commands)', cmd: (p) => `op ${p}`, when: (p, ops) => !ops.has(p) },
+  { label: 'Remove operator', cmd: (p) => `deop ${p}`, when: (p, ops) => ops.has(p) },
   { sep: true },
   { label: 'Kick player', cmd: (p) => `kick ${p}` },
   { label: 'Ban player', cmd: (p) => `ban ${p}`, danger: true },
@@ -86,12 +86,14 @@ function closeCtx() { $('ctx-menu').hidden = true; }
 
 function openPlayerMenu(name, x, y) {
   const menu = $('ctx-menu');
+  const ops = new Set(state.running.ops || []);
   menu.innerHTML = '';
   const head = document.createElement('div');
   head.className = 'ctx-name';
-  head.textContent = name;
+  head.textContent = name + (ops.has(name) ? ' ★ operator' : '');
   menu.appendChild(head);
   for (const a of PLAYER_ACTIONS) {
+    if (a.when && !a.when(name, ops)) continue;
     if (a.sep) {
       const s = document.createElement('div');
       s.className = 'ctx-sep';
@@ -179,12 +181,13 @@ function renderStatus() {
   }
 
   const players = selIsRunning ? (r.players || []) : [];
+  const ops = new Set(selIsRunning ? (r.ops || []) : []);
   $('stat-players').textContent = players.length;
   const cap = selIsRunning && r.cfg ? `(${players.length}/${r.cfg.maxPlayers})` : '';
   $('players-cap').textContent = cap ? ' ' + cap : '';
   const pl = $('players-list');
   pl.innerHTML = players.length
-    ? players.map((p) => `<span class="player-tag" data-name="${p}" title="Right-click for actions">${p}</span>`).join('')
+    ? players.map((p) => `<span class="player-tag${ops.has(p) ? ' op' : ''}" data-name="${p}" title="${ops.has(p) ? 'Operator · ' : ''}Right-click for actions">${p}</span>`).join('')
     : '<span class="muted">No one is online</span>';
 }
 
@@ -292,6 +295,7 @@ function fillForm(s) {
   state.worldImport = null;
   $('world-picked').hidden = true;
   $('btn-reset-world').hidden = true;
+  $('btn-backup-world').hidden = true;
   if (s) {
     $('world-status').textContent = 'Checking…';
     refreshWorldStatus(s.id);
@@ -313,6 +317,7 @@ function fillForm(s) {
     $('f-difficulty').value = s.difficulty;
     $('f-maxplayers').value = s.maxPlayers;
     $('f-viewdistance').value = s.viewDistance;
+    $('f-simdistance').value = s.simulationDistance || 10;
     $('f-spawnprot').value = s.spawnProtection;
     $('f-seed').value = s.seed || '';
     $('f-ram').value = Math.round(s.ramMb / 1024);
@@ -340,6 +345,7 @@ async function refreshWorldStatus(id) {
         (w.backups.length ? ` · ${w.backups.length} backup(s)` : '')
       : 'No world yet — will generate on first start';
     $('btn-reset-world').hidden = !w.exists;
+    $('btn-backup-world').hidden = !w.exists;
   } catch { $('world-status').textContent = '—'; }
 }
 
@@ -354,6 +360,7 @@ function formConfig() {
     difficulty: $('f-difficulty').value,
     maxPlayers: Number($('f-maxplayers').value),
     viewDistance: Number($('f-viewdistance').value),
+    simulationDistance: Number($('f-simdistance').value),
     spawnProtection: Number($('f-spawnprot').value),
     seed: $('f-seed').value.trim(),
     ramMb: Number($('f-ram').value) * 1024,
@@ -453,6 +460,18 @@ function bind() {
       $('world-picked').hidden = false;
       $('world-picked').textContent = 'Will import after creation: ' + p.split(/[\\/]/).pop();
     }
+  };
+  $('btn-backup-world').onclick = async () => {
+    const id = state.editing;
+    if (!id) return;
+    $('btn-backup-world').disabled = true;
+    try {
+      const r = await mc.backupWorld(id);
+      toast('World backed up');
+      sysLine(`World backed up to ${r.name}`);
+      refreshWorldStatus(id);
+    } catch (e) { toast(e.message, 'err'); }
+    $('btn-backup-world').disabled = false;
   };
   $('btn-reset-world').onclick = async () => {
     if (!state.editing) return;
@@ -679,6 +698,9 @@ mc.on('tick', (t) => {
 mc.on('server-status', (d) => {
   if (d.servers) state.servers = d.servers;
   if (d.state === 'offline') {
+    if (d.code !== undefined && d.code !== null && d.code !== 0) {
+      toast(`Server exited with code ${d.code} — check the console`, 'err');
+    }
     state.running = { state: 'offline' };
     renderNetwork({ lan: state.netInfo.lan, public: null, tunnel: null, upnp: { mapped: false } });
     $('net-tunnel-status').textContent = 'Inactive';

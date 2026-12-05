@@ -16,6 +16,7 @@ const DEFAULT_PROPERTIES = {
   'online-mode': 'true',
   motd: 'A Minecraft Server',
   'view-distance': '10',
+  'simulation-distance': '10',
   'spawn-protection': '16',
   'level-seed': '',
   'white-list': 'false',
@@ -73,6 +74,7 @@ function writeProperties(dir, cfg) {
     'online-mode': cfg.onlineMode,
     motd: cfg.motd,
     'view-distance': cfg.viewDistance,
+    'simulation-distance': cfg.simulationDistance,
     'spawn-protection': cfg.spawnProtection,
     'level-seed': cfg.seed,
     'white-list': cfg.whitelist,
@@ -143,6 +145,7 @@ class ServerManager extends EventEmitter {
       onlineMode: cfg.onlineMode !== false,
       motd: cfg.motd || 'A Minecraft Server',
       viewDistance: Number(cfg.viewDistance) || 10,
+      simulationDistance: Number(cfg.simulationDistance) || 10,
       spawnProtection: Number(cfg.spawnProtection) ?? 16,
       seed: cfg.seed || '',
       whitelist: !!cfg.whitelist,
@@ -172,6 +175,7 @@ class ServerManager extends EventEmitter {
       onlineMode: cfg.onlineMode !== undefined ? cfg.onlineMode : existing.onlineMode,
       motd: cfg.motd ?? existing.motd,
       viewDistance: Number(cfg.viewDistance) || existing.viewDistance,
+      simulationDistance: cfg.simulationDistance !== undefined ? Number(cfg.simulationDistance) : existing.simulationDistance,
       spawnProtection: cfg.spawnProtection !== undefined ? Number(cfg.spawnProtection) : existing.spawnProtection,
       seed: cfg.seed !== undefined ? cfg.seed : existing.seed,
       whitelist: cfg.whitelist !== undefined ? !!cfg.whitelist : existing.whitelist,
@@ -186,6 +190,14 @@ class ServerManager extends EventEmitter {
     fs.rmSync(this.dir(id), { recursive: true, force: true });
   }
 
+  // Operator names from ops.json — used to badge ops in the player list.
+  opNames(id) {
+    try {
+      const ops = JSON.parse(fs.readFileSync(path.join(this.dir(id), 'ops.json'), 'utf8'));
+      return new Set((Array.isArray(ops) ? ops : []).map((o) => o.name));
+    } catch { return new Set(); }
+  }
+
   // ---------- worlds ----------
   worldInfo(id) {
     const dir = this.dir(id);
@@ -196,6 +208,21 @@ class ServerManager extends EventEmitter {
       source: cfg.worldSource || null,
       backups: fs.readdirSync(dir).filter((d) => d.startsWith('world-backup-')),
     };
+  }
+
+  // Snapshot the world into world-backup-<timestamp>. If the server is
+  // running we flush chunks to disk first so the copy is consistent.
+  async backupWorld(id) {
+    const dir = this.dir(id);
+    const src = path.join(dir, 'world');
+    if (!fs.existsSync(path.join(src, 'level.dat'))) throw new Error('No world to back up yet');
+    if (this.running && this.running.id === id) {
+      try { this.running.proc.stdin.write('save-all flush\n'); } catch {}
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    await fsp.cp(src, path.join(dir, 'world-backup-' + stamp), { recursive: true });
+    return { name: 'world-backup-' + stamp };
   }
 
   resetWorld(id) {
@@ -376,6 +403,7 @@ class ServerManager extends EventEmitter {
       pid: r.proc && !r.proc.killed ? r.proc.pid : null,
       startedAt: r.startedAt,
       players: [...r.players],
+      ops: [...this.opNames(r.id)],
       lastMspt: r.lastMspt || null,
       java: r.java.exe,
       cfg: r.cfg,

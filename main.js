@@ -362,6 +362,11 @@ ipcMain.handle('upnp-map', async (_e, port) => {
 ipcMain.handle('upnp-unmap', async () => { await network.upnpUnmap(); return { ok: true }; });
 
 ipcMain.handle('world-info', (_e, id) => servers.worldInfo(id));
+ipcMain.handle('backup-world', async (_e, id) => {
+  const r = await servers.backupWorld(id);
+  send('console', { id, text: `[manager] World backed up to ${r.name}\n`, isErr: false });
+  return r;
+});
 ipcMain.handle('reset-world', (_e, id) => { servers.resetWorld(id); return { ok: true }; });
 ipcMain.handle('import-world', async (_e, id, srcPath) => {
   const r = await servers.importWorld(id, srcPath);

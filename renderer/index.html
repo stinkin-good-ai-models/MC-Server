@@ -172,6 +172,9 @@
               <label>View distance <span class="muted">(chunks)</span>
                 <input class="input" id="f-viewdistance" type="number" min="3" max="32" value="10">
               </label>
+              <label>Simulation distance <span class="muted" title="How far the world actually ticks (entities, crops, redstone). Lower than view distance = big CPU/RAM savings with no visual loss. 1.18+">(chunks) ?</span>
+                <input class="input" id="f-simdistance" type="number" min="3" max="32" value="10">
+              </label>
               <label>Spawn protection
                 <input class="input" id="f-spawnprot" type="number" min="0" max="999" value="16">
               </label>
@@ -186,6 +189,7 @@
               <div class="muted small" id="world-picked" hidden></div>
               <div class="btn-row">
                 <button type="button" class="btn btn-ghost btn-sm" id="btn-pick-world">Import map (.zip or folder)…</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-backup-world" hidden>Backup world now</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-world" hidden>Reset world</button>
               </div>
             </div>
@@ -337,7 +341,7 @@
         </div>
         <div class="card">
           <div class="card-title">About</div>
-          <p class="muted small">Minecraft Server Manager v1.1.1 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
+          <p class="muted small">Minecraft Server Manager v1.2 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
         </div>
       </div>
     </section>

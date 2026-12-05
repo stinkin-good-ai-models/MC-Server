@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('mc', {
   upnpUnmap: () => invoke('upnp-unmap'),
   firewallAllow: () => invoke('firewall-allow'),
   worldInfo: (id) => invoke('world-info', id),
+  backupWorld: (id) => invoke('backup-world', id),
   resetWorld: (id) => invoke('reset-world', id),
   importWorld: (id, srcPath) => invoke('import-world', id, srcPath),
   pickPath: (opts) => invoke('pick-path', opts),
