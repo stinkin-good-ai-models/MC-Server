@@ -154,8 +154,26 @@ h1 { font-size: 22px; font-weight: 700; margin-bottom: 20px; letter-spacing: .2p
 .stat-value { font-size: 19px; font-weight: 750; }
 
 .players-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.player-tag { background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; font-weight: 600; font-size: 13px; }
+.player-tag { background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; font-weight: 600; font-size: 13px; cursor: default; user-select: none; transition: border-color .12s; }
+.player-tag:hover { border-color: var(--green); }
 .player-tag::before { content: "●"; color: var(--green); margin-right: 7px; font-size: 9px; }
+.card-hint { float: right; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+
+/* ---------- Player context menu ---------- */
+.ctx-menu {
+  position: fixed; z-index: 600; min-width: 200px;
+  background: #101826; border: 1px solid var(--border-hi); border-radius: 10px;
+  padding: 5px; box-shadow: 0 12px 34px rgba(0, 0, 0, .55);
+}
+.ctx-name { padding: 7px 11px 6px; font-size: 11px; color: var(--muted); font-weight: 700; letter-spacing: .5px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.ctx-item {
+  display: block; width: 100%; text-align: left; background: none; border: none;
+  color: var(--text); font-family: var(--font); font-size: 13px; font-weight: 600;
+  padding: 7px 11px; border-radius: 7px; cursor: pointer;
+}
+.ctx-item:hover { background: var(--card2); }
+.ctx-item.danger { color: var(--red); }
+.ctx-sep { height: 1px; background: var(--border); margin: 4px 2px; }
 
 /* ---------- Servers panel ---------- */
 .servers-layout { display: grid; grid-template-columns: 260px 1fr; gap: 18px; align-items: start; }

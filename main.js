@@ -21,9 +21,28 @@ function progress(phase, downloaded, total) {
 }
 
 // ---------- Public exposure: UPnP first, tunnel fallback ----------
+// currentNet tracks the live exposure while a server runs so we can keep it
+// alive: routers drop UPnP leases (ttl is 1h) and pinggy sessions die after
+// ~60 min — both silently break new joins while existing players stay on.
+let currentNet = null; // { port, provider, info }
+let upnpKeepAlive = null;
+let tunnelRestarting = false;
+
+function armUpnpKeepAlive(port) {
+  clearInterval(upnpKeepAlive);
+  upnpKeepAlive = setInterval(async () => {
+    const st = servers.status();
+    if (!st || st.state === 'offline') return;
+    const r = await network.upnpMap(port);
+    if (!r.ok) send('console', { id: null, text: `[network] UPnP re-map failed: ${r.error}\n`, isErr: true });
+  }, 15 * 60 * 1000);
+  if (upnpKeepAlive.unref) upnpKeepAlive.unref();
+}
+
 async function makePublic(port) {
   const settings = config.load();
   const info = { lan: `${network.lanIp()}:${port}`, public: null, tunnel: null, upnp: null };
+  currentNet = { port, provider: null, info };
 
   if (settings.upnpEnabled) {
     const r = await network.upnpMap(port);
@@ -31,6 +50,7 @@ async function makePublic(port) {
     if (r.ok) {
       const ip = await network.publicIp();
       info.public = ip ? `${ip}:${port}` : null;
+      armUpnpKeepAlive(port);
       send('network', info);
       return info;
     }
@@ -48,6 +68,7 @@ async function makePublic(port) {
   try {
     const t = await tunnels.start(chosen, port, progress);
     info.tunnel = t.address || null;
+    currentNet.provider = chosen;
   } catch (e) {
     info.tunnelError = e.message;
     send('console', { id: null, text: `[network] Tunnel failed: ${e.message}\n`, isErr: true });
@@ -57,6 +78,9 @@ async function makePublic(port) {
 }
 
 async function teardownPublic() {
+  clearInterval(upnpKeepAlive);
+  upnpKeepAlive = null;
+  currentNet = null;
   await network.upnpUnmap();
   tunnels.stop();
   send('network', { lan: null, public: null, tunnel: null, upnp: { mapped: false } });
@@ -79,12 +103,12 @@ function sampleProc(pid) {
           resolve(m ? { cpuSec: parseFloat(m[1]), ws: Number(m[2]) } : null);
         });
     } else {
-      execFile('ps', ['-p', String(pid), '-o', 'cputime=', '-o', 'rss='],
+      // BSD ps (macOS): %cpu is per-CPU (can exceed 100 on multicore), rss in KB
+      execFile('ps', ['-p', String(pid), '-o', '%cpu=', '-o', 'rss='],
         { timeout: 8000 }, (e, out) => {
-          const m = (out || '').trim().match(/(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(\d+)/);
+          const m = (out || '').trim().match(/([\d.]+)\s+(\d+)/);
           if (!m) return resolve(null);
-          const cpuSec = (Number(m[1] || 0) * 86400) + (Number(m[2] || 0) * 3600) + (Number(m[3]) * 60) + Number(m[4]);
-          resolve({ cpuSec, ws: Number(m[5]) * 1024 }); // rss is in KB
+          resolve({ cpuPct: Math.min(100, Math.max(0, parseFloat(m[1]) / CORES)), ws: Number(m[2]) * 1024 });
         });
     }
   });
@@ -96,8 +120,8 @@ async function doTick() {
   if (st.pid && st.state !== 'offline') {
     const s = await sampleProc(st.pid);
     if (s) {
-      let cpuPct = null;
-      if (lastSample && lastSample.pid === st.pid) {
+      let cpuPct = s.cpuPct != null ? s.cpuPct : null;
+      if (cpuPct == null && lastSample && lastSample.pid === st.pid) {
         const dt = (Date.now() - lastSample.at) / 1000;
         if (dt > 0) cpuPct = Math.min(100, Math.max(0, (s.cpuSec - lastSample.cpuSec) / dt / CORES * 100));
       }
@@ -150,7 +174,6 @@ tunnels.on('address', ({ address }) =>
   send('console', { id: null, text: `[network] Public tunnel address: ${address}\n`, isErr: false }));
 tunnels.on('claim', ({ url }) => send('tunnel-claim', { url }));
 tunnels.on('address', ({ provider, address }) => send('tunnel-status', tunnels.status()));
-tunnels.on('exit', () => send('tunnel-status', tunnels.status()));
 tunnels.on('link', (st) => {
   send('playit-link', st);
   if (st.status === 'done') startTunnelsPoll();
@@ -177,6 +200,28 @@ function startTunnelsPoll() {
   }, 12000);
   refreshTunnels();
 }
+
+tunnels.on('exit', async () => {
+  send('tunnel-status', tunnels.status());
+  if (tunnelRestarting || !currentNet || !currentNet.provider) return;
+  const st = servers.status();
+  if (!st || st.state === 'offline' || !currentNet.info.tunnel) return;
+  // Tunnel died while the server is still online (pinggy sessions expire)
+  tunnelRestarting = true;
+  send('console', { id: null, text: '[network] Tunnel lost — reconnecting (the address may change)…\n', isErr: true });
+  try {
+    const t = await tunnels.start(currentNet.provider, currentNet.port, progress);
+    currentNet.info.tunnel = t.address || null;
+    send('network', { ...currentNet.info });
+    send('console', { id: null, text: `[network] Tunnel restored${t.address ? ': ' + t.address : ''}\n`, isErr: false });
+  } catch (e) {
+    currentNet.info.tunnel = null;
+    send('network', { ...currentNet.info });
+    send('console', { id: null, text: `[network] Tunnel reconnect failed: ${e.message}\n`, isErr: true });
+  } finally {
+    tunnelRestarting = false;
+  }
+});
 
 // ---------- Window ----------
 function createWindow() {

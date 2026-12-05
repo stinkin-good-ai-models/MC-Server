@@ -68,6 +68,51 @@ function appendConsole(text, isErr) {
 
 function sysLine(text) { appendConsole(`[manager] ${text}`, false); }
 
+// ---------- player context menu ----------
+const PLAYER_ACTIONS = [
+  { label: 'Gamemode: Survival', cmd: (p) => `gamemode survival ${p}` },
+  { label: 'Gamemode: Creative', cmd: (p) => `gamemode creative ${p}` },
+  { label: 'Gamemode: Adventure', cmd: (p) => `gamemode adventure ${p}` },
+  { label: 'Gamemode: Spectator', cmd: (p) => `gamemode spectator ${p}` },
+  { sep: true },
+  { label: 'Make operator (allow commands)', cmd: (p) => `op ${p}` },
+  { label: 'Remove operator', cmd: (p) => `deop ${p}` },
+  { sep: true },
+  { label: 'Kick player', cmd: (p) => `kick ${p}` },
+  { label: 'Ban player', cmd: (p) => `ban ${p}`, danger: true },
+];
+
+function closeCtx() { $('ctx-menu').hidden = true; }
+
+function openPlayerMenu(name, x, y) {
+  const menu = $('ctx-menu');
+  menu.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'ctx-name';
+  head.textContent = name;
+  menu.appendChild(head);
+  for (const a of PLAYER_ACTIONS) {
+    if (a.sep) {
+      const s = document.createElement('div');
+      s.className = 'ctx-sep';
+      menu.appendChild(s);
+      continue;
+    }
+    const b = document.createElement('button');
+    b.className = 'ctx-item' + (a.danger ? ' danger' : '');
+    b.textContent = a.label;
+    b.onclick = () => {
+      closeCtx();
+      mc.sendCommand(a.cmd(name)).catch((e) => toast(e.message, 'err'));
+    };
+    menu.appendChild(b);
+  }
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
+}
+
 function fmtUptime(ms) {
   const s = Math.floor(ms / 1000);
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
@@ -139,7 +184,7 @@ function renderStatus() {
   $('players-cap').textContent = cap ? ' ' + cap : '';
   const pl = $('players-list');
   pl.innerHTML = players.length
-    ? players.map((p) => `<span class="player-tag">${p}</span>`).join('')
+    ? players.map((p) => `<span class="player-tag" data-name="${p}" title="Right-click for actions">${p}</span>`).join('')
     : '<span class="muted">No one is online</span>';
 }
 
@@ -331,6 +376,20 @@ function bind() {
   });
 
   $('dash-server-select').onchange = (e) => { state.selected = e.target.value; renderStats(); renderStatus(); renderMetrics(); };
+
+  // player context menu (delegated — the list is re-rendered every tick)
+  $('players-list').addEventListener('contextmenu', (e) => {
+    const tag = e.target.closest('.player-tag');
+    if (!tag) return;
+    e.preventDefault();
+    openPlayerMenu(tag.dataset.name || tag.textContent.trim(), e.clientX, e.clientY);
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#ctx-menu')) closeCtx(); });
+  document.addEventListener('contextmenu', (e) => {
+    if (!e.target.closest('#ctx-menu') && !e.target.closest('.player-tag')) closeCtx();
+  });
+  window.addEventListener('blur', closeCtx);
+  window.addEventListener('resize', closeCtx);
 
   $('btn-restart').onclick = async () => {
     const id = state.selected;
