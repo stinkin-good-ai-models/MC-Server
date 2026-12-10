@@ -896,15 +896,15 @@ function bind() {
     st.textContent = 'Downloading…';
     try {
       const r = await mc.updateDownload();
-      if (r.ok) { $('update-apply').classList.remove('hidden'); st.textContent = 'Downloaded — restart to finish updating.'; }
+      if (r.ok) { $('update-apply').hidden = false; $('update-get').hidden = true; st.textContent = 'Downloaded — restart to finish updating.'; }
     } catch (e) { st.textContent = 'Download failed: ' + e.message; }
   };
   $('update-apply').onclick = async () => {
     try { await mc.updateApply(); } catch (e) { toast(e.message, 'err'); }
   };
   mc.on('update-available', (u) => {
-    $('update-get').classList.toggle('hidden', !u || u.downloaded || !u.url);
-    $('update-apply').classList.toggle('hidden', !u || !u.downloaded);
+    $('update-get').hidden = !u || u.downloaded || !u.url;
+    $('update-apply').hidden = !u || !u.downloaded;
     $('update-status').textContent = u ? (u.downloaded
       ? `Update ${u.tag} downloaded — restart to finish updating.`
       : `Update ${u.tag} available${u.url ? '' : ' (no download for this platform)'}.`) : '';
