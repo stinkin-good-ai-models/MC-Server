@@ -195,7 +195,8 @@ function patchPlist(parts, zipFile, appName) {
   parts.push(tarEntry(`${appName}.app/Contents/Info.plist`, 0o644, '0', data.length).header, data, pad(data.length));
 }
 
-const APP_FILES = ['package.json', 'main.js', 'preload.js', 'settings.json'];
+// settings.json is per-user runtime data (never ship the developer's copy)
+const APP_FILES = ['package.json', 'main.js', 'preload.js'];
 
 // Only production deps — excludes electron/yauzl and their chains.
 function prodModules() {

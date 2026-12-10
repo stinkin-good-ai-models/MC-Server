@@ -1,6 +1,6 @@
 {
   "name": "mc-server-manager",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Create and run public Minecraft servers from your desktop",
   "main": "main.js",
   "author": "MCServerManager",
@@ -8,10 +8,9 @@
     "start": "electron .",
     "icon": "node tools/make-icon.js",
     "dist": "electron-builder --win",
-    "dist-mac": "node tools/build-mac.js"
-  },
-  "dependencies": {
-    "nat-upnp": "^1.1.0"
+    "dist-mac": "node tools/build-mac.js",
+    "dist-win": "node tools/build-win.js",
+    "test": "node tools/selftest-parser.js && node tools/selftest-natpmp.js"
   },
   "devDependencies": {
     "electron": "^33.0.0",
@@ -20,7 +19,9 @@
   "build": {
     "appId": "com.mcsm.app",
     "productName": "Minecraft Server Manager",
-    "directories": { "output": "dist" },
+    "directories": {
+      "output": "dist"
+    },
     "asar": true,
     "files": [
       "main.js",

@@ -14,6 +14,8 @@ const state = {
 };
 
 // ---------- helpers ----------
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 function toast(msg, kind = 'ok') {
   const t = document.createElement('div');
   t.className = `toast ${kind}`;
@@ -154,7 +156,10 @@ function renderStatus() {
     st === 'online' ? 'Online' : st === 'starting' ? 'Starting…' : st === 'stopping' ? 'Stopping…' : 'Offline';
 
   const sidebarState = r.state || 'offline';
-  $('sidebar-status').innerHTML = `<span class="dot ${sidebarState}"></span> ${sidebarState === 'online' ? 'Server online' : sidebarState === 'offline' ? 'Offline' : sidebarState === 'starting' ? 'Starting…' : 'Stopping…'}`;
+  if (state.sidebarKey !== sidebarState) {
+    state.sidebarKey = sidebarState;
+    $('sidebar-status').innerHTML = `<span class="dot ${sidebarState}"></span> ${sidebarState === 'online' ? 'Server online' : sidebarState === 'offline' ? 'Offline' : sidebarState === 'starting' ? 'Starting…' : 'Stopping…'}`;
+  }
 
   const note = $('dash-note');
   if (otherRunning) {
@@ -185,10 +190,14 @@ function renderStatus() {
   $('stat-players').textContent = players.length;
   const cap = selIsRunning && r.cfg ? `(${players.length}/${r.cfg.maxPlayers})` : '';
   $('players-cap').textContent = cap ? ' ' + cap : '';
-  const pl = $('players-list');
-  pl.innerHTML = players.length
-    ? players.map((p) => `<span class="player-tag${ops.has(p) ? ' op' : ''}" data-name="${p}" title="${ops.has(p) ? 'Operator · ' : ''}Right-click for actions">${p}</span>`).join('')
-    : '<span class="muted">No one is online</span>';
+  // renderStatus runs on every tick — only touch the DOM when the list really changed
+  const key = players.map((p) => p + (ops.has(p) ? '*' : '')).join('|');
+  if (key !== state.playersKey) {
+    state.playersKey = key;
+    $('players-list').innerHTML = players.length
+      ? players.map((p) => `<span class="player-tag${ops.has(p) ? ' op' : ''}" data-name="${esc(p)}" title="${ops.has(p) ? 'Operator · ' : ''}Right-click for actions">${esc(p)}</span>`).join('')
+      : '<span class="muted">No one is online</span>';
+  }
 }
 
 function renderMetrics(running, metrics) {
@@ -234,14 +243,19 @@ function renderNetwork(info) {
     $('net-public-addr').textContent = pub;
     $('public-addr-hint').textContent = info.tunnel && !info.public
       ? 'Via tunnel — share this address with friends'
-      : 'Share this address with friends';
+      : info.reachable ? 'Direct connection ✔ confirmed reachable — share this address' : 'Direct connection — share this address with friends';
   } else {
     $('public-addr').textContent = state.running.state === 'online' ? 'Not reachable yet — see Network panel' : 'Start the server';
     $('net-public-addr').textContent = '—';
+    $('public-addr-hint').textContent = 'Friends enter this in Minecraft → Add Server';
   }
+  const how = info.method === 'natpmp' ? 'NAT-PMP' : 'UPnP';
   $('net-upnp-status').textContent = info.upnp
-    ? (info.upnp.ok ? '✔ Port mapped on router' : '✘ ' + (info.upnp.error || 'Failed'))
+    ? (info.upnp.ok ? `✔ Port forwarded automatically (${how})` : '✘ ' + (info.upnp.error || 'Failed'))
     : 'Unknown';
+  const warn = $('net-warning');
+  warn.hidden = !info.warning;
+  warn.textContent = info.warning ? '⚠ ' + info.warning : '';
 }
 
 function renderServerList() {
@@ -255,8 +269,8 @@ function renderServerList() {
     const div = document.createElement('div');
     div.className = 'server-item' + (s.id === state.editing ? ' selected' : '');
     const running = state.running.id === s.id && state.running.state !== 'offline';
-    div.innerHTML = `<div class="si-name"><span class="dot ${running ? state.running.state : 'offline'}"></span>${s.name}</div>
-      <div class="si-meta">${s.type === 'paper' ? 'Paper' : 'Vanilla'} ${s.version} · port ${s.port} · ${(s.ramMb / 1024).toFixed(0)} GB</div>`;
+    div.innerHTML = `<div class="si-name"><span class="dot ${running ? state.running.state : 'offline'}"></span>${esc(s.name)}</div>
+      <div class="si-meta">${s.type === 'paper' ? 'Paper' : 'Vanilla'} ${esc(s.version)} · port ${Number(s.port)} · ${(s.ramMb / 1024).toFixed(0)} GB</div>`;
     div.onclick = () => fillForm(s);
     wrap.appendChild(div);
   }
@@ -569,10 +583,16 @@ function bind() {
     const port = s ? s.port : 25565;
     $('net-upnp-status').textContent = 'Mapping…';
     const r = await mc.upnpMap(port);
-    $('net-upnp-status').textContent = r.ok ? `✔ Mapped port ${port} (public IP ${r.publicIp || '?'})` : '✘ ' + r.error;
-    if (r.ok && r.publicIp) {
-      $('net-public-addr').textContent = `${r.publicIp}:${port}`;
-      $('public-addr').textContent = `${r.publicIp}:${port}`;
+    $('net-upnp-status').textContent = r.ok
+      ? `✔ Port ${port} forwarded (${r.method === 'natpmp' ? 'NAT-PMP' : 'UPnP'}${r.router ? ' · ' + r.router : ''}) — public IP ${r.publicIp || '?'}`
+      : '✘ ' + r.error;
+    const warn = $('net-warning');
+    const msg = r.ok ? (r.warning || '') : '';
+    warn.hidden = !msg;
+    warn.textContent = msg ? '⚠ ' + msg : '';
+    if (r.ok && r.direct) {
+      $('net-public-addr').textContent = `${r.publicIp}:${r.externalPort || port}`;
+      $('public-addr').textContent = `${r.publicIp}:${r.externalPort || port}`;
     }
   };
   $('btn-upnp-unmap').onclick = async () => {
@@ -584,8 +604,6 @@ function bind() {
     await mc.saveSettings({ tunnelProvider: v === 'auto' ? 'auto' : v });
     $('playit-setup').hidden = v !== 'playit';
     $('s-tunnelfb').checked = v !== 'none';
-    $('s-tunnelfb').disabled = v === 'auto';
-    if (v !== 'auto') $('s-tunnelfb').disabled = false;
     if (v === 'playit') mc.playitRefresh();
   };
   $('btn-tunnel-start').onclick = async () => {
@@ -762,9 +780,8 @@ mc.on('tunnel-status', (t) => {
   $('f-ram').max = maxRam;
   $('s-autostart').checked = !!s.settings.autoStart;
   $('s-upnp').checked = s.settings.upnpEnabled !== false;
-  $('s-tunnelfb').checked = s.settings.tunnelProvider !== 'none';
-  $('s-tunnelfb').disabled = s.settings.tunnelProvider === 'auto';
-  $('net-tunnel-provider').value = s.settings.tunnelProvider || 'auto';
+  $('s-tunnelfb').checked = (s.settings.tunnelProvider || 'none') !== 'none';
+  $('net-tunnel-provider').value = s.settings.tunnelProvider || 'none';
   $('net-public-ip').textContent = '—';
   $('set-root').textContent = s.root;
   $('console-server-name').textContent = '';

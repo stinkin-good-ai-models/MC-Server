@@ -27,7 +27,8 @@ Servers, worlds, Java runtimes and settings live in
 
 Hosting publicly
 ----------------
-Same as the Windows build: hit Start — the app tries UPnP router
-port-forwarding first, and falls back to a free pinggy.io tunnel
-(no account) if needed. If friends can't connect, use the Firewall
-card in the Network panel once.
+Same as the Windows build: hit Start — the app opens the server port
+on your router automatically (UPnP or NAT-PMP), directly, with no
+account and no relay. Third-party tunnels are off by default (opt-in
+in the Network panel, only needed behind CGNAT). If friends can't
+connect, use the Firewall card in the Network panel once.

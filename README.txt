@@ -20,18 +20,26 @@ How to host a public server
 
 How the public address works
 ----------------------------
-- The app first tries UPnP port-forwarding on your router (best ping,
-  no third parties). Your router supports it — verified working.
-- If that fails, it automatically starts a free pinggy.io tunnel
-  (no account needed, sessions last ~60 minutes — restart the tunnel
-  for a new address). playit.gg is also available in Network settings
-  if you want a permanent fixed address (free account required).
+- When the server starts, the app opens ONLY that server's TCP port on
+  your router automatically (UPnP, or NAT-PMP on routers that use it).
+  No account, no relay, no router settings to touch, and no added
+  latency: friends connect straight to your PC.
+- The port is closed again when the server stops or the app quits, and
+  the router lease is renewed every 10 minutes while it runs.
+- If your internet provider shares one public address between customers
+  (CGNAT) the app says so clearly. Direct fixes: ask the provider for a
+  public IPv4 address (often free) or bridge the router in front.
+  Third-party tunnels (pinggy / playit.gg) still exist but are OFF by
+  default - they add latency and route traffic through someone else.
 
 If friends can't connect
 ------------------------
 - Click "Allow Java through firewall" in the Network panel once
   (asks for admin) — Windows Firewall can silently block Java.
-- Check Network panel: if UPnP failed, make sure a tunnel is running.
+- Check the Network panel: it shows whether the router accepted the
+  port-forward and warns if your address is not publicly reachable.
+- UPnP can be switched off inside some routers - look for a "UPnP"
+  option in the router settings.
 
 Panels
 ------

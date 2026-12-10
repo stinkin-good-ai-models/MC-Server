@@ -26,7 +26,43 @@ const DEFAULT_PROPERTIES = {
   'spawn-animals': 'true',
   'generate-structures': 'true',
   'max-world-size': '29999984',
+  // never expose remote-admin / query endpoints on a server that is reachable from the internet
+  'enable-rcon': 'false',
+  'enable-query': 'false',
+  'enable-jmx-monitoring': 'false',
 };
+
+// ---------- console line parsing ----------
+// Every real log line starts with the logger prefix, e.g.
+//   Paper:   "[17:23:45 INFO]: Steve joined the game"
+//   Vanilla: "[17:23:45] [Server thread/INFO]: Steve joined the game"
+// Chat is logged as "[..]: <Steve> text", so anchoring on the prefix makes the
+// parser immune to players typing fake join/leave/list lines.
+const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+const stripAnsi = (s) => s.replace(ANSI_RE, '');
+const LOG_PREFIX = '^(?:\\[[^\\]\\n]*\\]\\s*)+:\\s';
+const NAME = '[\\w.]{3,17}'; // Java names are 3-16 \w; Bedrock (Floodgate) names carry a leading '.'
+const LINE_RES = {
+  done: new RegExp(LOG_PREFIX + 'Done \\([\\d.]+s\\)! For help'),
+  stopping: new RegExp(LOG_PREFIX + 'Stopping (?:the )?server'),
+  join: new RegExp(LOG_PREFIX + `(${NAME}) joined the game\\s*$`),
+  leave: new RegExp(LOG_PREFIX + `(${NAME}) left the game\\s*$`),
+  list: new RegExp(LOG_PREFIX + 'There are \\d+ of a max of \\d+ players online:\\s*(.*?)\\s*$'),
+};
+
+function parseConsoleLine(raw) {
+  const line = stripAnsi(String(raw)).replace(/\r$/, '');
+  let m;
+  if (LINE_RES.done.test(line)) return { type: 'done' };
+  if (LINE_RES.stopping.test(line)) return { type: 'stopping' };
+  if ((m = LINE_RES.join.exec(line))) return { type: 'join', name: m[1] };
+  if ((m = LINE_RES.leave.exec(line))) return { type: 'leave', name: m[1] };
+  if ((m = LINE_RES.list.exec(line))) {
+    const names = m[1] ? m[1].split(',').map((s) => s.trim()).filter((n) => new RegExp(`^${NAME}$`).test(n)) : [];
+    return { type: 'list', names };
+  }
+  return null;
+}
 
 function extractZip(archive, destDir) {
   try {
@@ -110,12 +146,18 @@ class ServerManager extends EventEmitter {
   }
 
   get(id) {
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id)) return null;
     const cfgPath = path.join(DIRS.servers, id, 'server.json');
     if (!fs.existsSync(cfgPath)) return null;
     return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
   }
 
-  dir(id) { return path.join(DIRS.servers, id); }
+  // ids are slugs we generate; refuse anything else so a crafted id can never
+  // escape the servers folder (delete/reset/import all build paths from it).
+  dir(id) {
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error('Invalid server id');
+    return path.join(DIRS.servers, id);
+  }
 
   async create(cfg, onProgress) {
     const id = slugify(cfg.name);
@@ -195,10 +237,16 @@ class ServerManager extends EventEmitter {
   }
 
   // Operator names from ops.json — used to badge ops in the player list.
+  // Cached by mtime: status() runs every few seconds and must not hit the disk each time.
   opNames(id) {
+    const file = path.join(this.dir(id), 'ops.json');
     try {
-      const ops = JSON.parse(fs.readFileSync(path.join(this.dir(id), 'ops.json'), 'utf8'));
-      return new Set((Array.isArray(ops) ? ops : []).map((o) => o.name));
+      const m = fs.statSync(file).mtimeMs;
+      if (this._ops && this._ops.file === file && this._ops.m === m) return this._ops.names;
+      const ops = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const names = new Set((Array.isArray(ops) ? ops : []).map((o) => o.name));
+      this._ops = { file, m, names };
+      return names;
     } catch { return new Set(); }
   }
 
@@ -307,6 +355,8 @@ class ServerManager extends EventEmitter {
         this.emit('console', { id, text: `[manager] Couldn't check for MC updates (${e.message}) — staying on ${cfg.version}.\n`, isErr: true });
       }
     }
+    // Servers created before jar tracking existed have no jarVersion: their jar IS cfg.version.
+    if (!cfg.jarVersion && fs.existsSync(jarPath)) cfg.jarVersion = cfg.version;
     if (!fs.existsSync(jarPath) || wanted !== cfg.jarVersion) {
       try {
         onProgress && onProgress('fetch-info', 0, null);
@@ -334,13 +384,23 @@ class ServerManager extends EventEmitter {
     // On big heaps (8+ GB) generational ZGC (Java 21+) gives sub-millisecond GC
     // pauses — no periodic lag spikes at all. Below that, Aikar's tuned G1GC
     // stays the most efficient collector per GB of heap.
-    const useZgc = ram >= 8192 && (java.major || 0) >= 21;
+    const jmajor = java.major || 0;
+    const useZgc = ram >= 8192 && jmajor >= 21;
+    // Java 25+: compact object headers shrink every object by 4 bytes (OpenJDK
+    // JEP 519: ~10-20% less heap for typical workloads, slightly less CPU) with
+    // no GC-pause cost. ZGC is generational-only from Java 24, where the old
+    // -XX:+ZGenerational switch is ignored with a warning.
+    const common = [
+      '-Dfile.encoding=UTF-8',
+      '-Dlog4j2.formatMsgNoLookups=true', // Log4Shell guard for old MC versions (1.7 - 1.18.0)
+      ...(jmajor >= 25 ? ['-XX:+UseCompactObjectHeaders'] : []),
+    ];
     const args = useZgc ? [
       `-Xms${ram}M`, `-Xmx${ram}M`,
-      '-XX:+UseZGC', '-XX:+ZGenerational',
+      '-XX:+UseZGC', ...(jmajor < 24 ? ['-XX:+ZGenerational'] : []),
       '-XX:+AlwaysPreTouch',        // commit the whole heap at startup → no allocation hitches mid-game
       '-XX:+PerfDisableSharedMem',
-      '-Dfile.encoding=UTF-8',
+      ...common,
       '-jar', jarPath, 'nogui',
     ] : [
       `-Xms${ram}M`, `-Xmx${ram}M`,
@@ -351,18 +411,19 @@ class ServerManager extends EventEmitter {
       '-XX:G1MixedGCLiveThresholdPercent=90', '-XX:G1RSetUpdatingPauseTimePercent=5',
       '-XX:SurvivorRatio=32', '-XX:+PerfDisableSharedMem', '-XX:MaxTenuringThreshold=1',
       '-Dusing.aikars.flags=https://mcflags.emc.gs', '-Daikars.new.flags=true',
-      '-Dfile.encoding=UTF-8',
+      ...common,
       '-jar', jarPath, 'nogui',
     ];
 
     const proc = spawn(java.exe, args, { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] });
-    this.emit('console', { id, text: `[manager] Starting Java ${java.major || '?'} — ${(ram / 1024).toFixed(0)} GB heap, ${useZgc ? 'ZGC (spike-free GC)' : 'G1GC (Aikar-tuned)'}\n`, isErr: false });
+    this.emit('console', { id, text: `[manager] Starting Java ${java.major || '?'} — ${(ram / 1024).toFixed(0)} GB heap, ${useZgc ? 'ZGC (spike-free GC)' : 'G1GC (Aikar-tuned)'}${jmajor >= 25 ? ', compact object headers' : ''}\n`, isErr: false });
     this.running = {
       id, proc, cfg, java,
       state: 'starting',
       startedAt: Date.now(),
       players: new Set(),
       buffer: '',
+      lineBuf: '',
     };
     this.emit('status', { id, state: 'starting' });
 
@@ -390,29 +451,33 @@ class ServerManager extends EventEmitter {
   _parse(text) {
     const r = this.running;
     if (!r) return;
-    r.buffer = (r.buffer + text).slice(-20000);
+    const clean = stripAnsi(text);
+    r.buffer = (r.buffer + clean).slice(-20000);
 
-    if (r.state === 'starting' && /Done \([\d.]+s\)! For help/.test(text)) {
-      r.state = 'online';
-      this.emit('status', { id: r.id, state: 'online' });
-      this.emit('ready', { id: r.id });
-    }
-    if (/Stopping the server|Stopping server/.test(text)) {
-      r.state = 'stopping';
-      this.emit('status', { id: r.id, state: 'stopping' });
-    }
-    for (const m of text.matchAll(/(\w{3,16}) joined the game/g)) r.players.add(m[1]);
-    for (const m of text.matchAll(/(\w{3,16}) left the game/g)) r.players.delete(m[1]);
-    const list = text.match(/There are (\d+) of a max of (\d+) players online:? ?(.*)/);
-    if (list) {
-      const names = list[3] ? list[3].split(',').map((s) => s.trim()).filter(Boolean) : [];
-      r.players = new Set(names);
+    // Work line by line: a chunk can end mid-line, and only a line that really
+    // starts with the server's log prefix counts — a player's chat message can
+    // never forge "X joined the game" or a fake player list.
+    const lines = (r.lineBuf + clean).split('\n');
+    r.lineBuf = lines.pop().slice(-4000); // only the unfinished tail is carried over
+    for (const line of lines) {
+      const ev = parseConsoleLine(line);
+      if (!ev) continue;
+      if (ev.type === 'done' && r.state === 'starting') {
+        r.state = 'online';
+        this.emit('status', { id: r.id, state: 'online' });
+        this.emit('ready', { id: r.id });
+      } else if (ev.type === 'stopping') {
+        r.state = 'stopping';
+        this.emit('status', { id: r.id, state: 'stopping' });
+      } else if (ev.type === 'join') r.players.add(ev.name);
+      else if (ev.type === 'leave') r.players.delete(ev.name);
+      else if (ev.type === 'list') r.players = new Set(ev.names);
     }
     // Paper /mspt: "Server tick times (avg/min/max) from last 5s, 10s, 1m:"
     // followed by "? a/b/c, a/b/c, a/b/c" — third triple's avg = 1m mspt.
     // Match the rolling buffer so chunk boundaries can't split the pair.
-    const matches = [...r.buffer.matchAll(
-      /tick times[^\n]*\r?\n[^\n]*?[\d.]+\/[\d.]+\/[\d.]+,\s*[\d.]+\/[\d.]+\/[\d.]+,\s*([\d.]+)\//g)];
+    const matches = [...r.buffer.matchAll(new RegExp(
+      LOG_PREFIX + 'Server tick times[^\\n]*\\r?\\n[^\\n]*?[\\d.]+/[\\d.]+/[\\d.]+,\\s*[\\d.]+/[\\d.]+/[\\d.]+,\\s*([\\d.]+)/', 'gm'))];
     if (matches.length) r.lastMspt = parseFloat(matches[matches.length - 1][1]);
   }
 
@@ -448,4 +513,6 @@ class ServerManager extends EventEmitter {
   }
 }
 
-module.exports = new ServerManager();
+const manager = new ServerManager();
+module.exports = manager;
+module.exports.parseConsoleLine = parseConsoleLine;

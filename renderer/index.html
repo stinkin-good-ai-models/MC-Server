@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <title>Minecraft Server Manager</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -254,9 +254,10 @@
         </div>
 
         <div class="card">
-          <div class="card-title">Router port-forwarding (UPnP)</div>
-          <p class="muted small">Automatically opens the server port on your router. Preferred method — gives the lowest ping and needs no third-party service.</p>
+          <div class="card-title">Automatic port-forwarding (UPnP / NAT-PMP)</div>
+          <p class="muted small">Opens only this server's port, only to this PC, directly on your router — no account, no relay, no router settings to touch, and no added latency. The port is closed again when the server stops or the app quits.</p>
           <div class="kv"><span>Status</span><b id="net-upnp-status">Unknown</b></div>
+          <div class="net-warning" id="net-warning" hidden></div>
           <div class="btn-row">
             <button class="btn btn-ghost" id="btn-upnp-map">Map port now</button>
             <button class="btn btn-ghost" id="btn-upnp-unmap">Unmap</button>
@@ -264,12 +265,12 @@
         </div>
 
         <div class="card">
-          <div class="card-title">Public tunnel</div>
-          <p class="muted small">Fallback when port-forwarding isn't possible (e.g. CGNAT, no router access). Free pinggy sessions expire after ~60 minutes — just restart the tunnel.</p>
+          <div class="card-title">Public tunnel <span class="muted">(optional · off by default)</span></div>
+          <p class="muted small">Only needed if your provider blocks direct connections (CGNAT). A tunnel sends every player's traffic through a third-party server, which adds latency and shares your traffic with that service — leave it off unless automatic port-forwarding can't work for you.</p>
           <label>Tunnel provider
             <select class="input" id="net-tunnel-provider">
+              <option value="none">Off (recommended)</option>
               <option value="auto">Auto (pinggy — instant, no account)</option>
-              <option value="none">Off</option>
               <option value="pinggy">pinggy.io — instant, no account (60-min sessions)</option>
               <option value="playit">playit.gg — needs free account, fixed address</option>
             </select>
@@ -328,7 +329,7 @@
           <div class="card-title">General</div>
           <label class="toggle big"><input type="checkbox" id="s-autostart"><span></span> Start with Windows</label>
           <label class="toggle big"><input type="checkbox" id="s-upnp" checked><span></span> Try UPnP port-forwarding on server start</label>
-          <label class="toggle big"><input type="checkbox" id="s-tunnelfb" checked><span></span> Start a tunnel if port-forwarding fails</label>
+          <label class="toggle big"><input type="checkbox" id="s-tunnelfb"><span></span> Use a third-party tunnel if direct port-forwarding fails (adds latency)</label>
         </div>
         <div class="card">
           <div class="card-title">Java</div>
@@ -342,7 +343,7 @@
         </div>
         <div class="card">
           <div class="card-title">About</div>
-          <p class="muted small">Minecraft Server Manager v1.2.1 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
+          <p class="muted small">Minecraft Server Manager v1.3.0 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
         </div>
       </div>
     </section>
