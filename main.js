@@ -12,6 +12,11 @@ const tunnels = require('./core/tunnel');
 
 let win = null;
 
+// This is a form/dashboard UI — software rendering is plenty and skips the
+// GPU process entirely (~50-100 MB saved). Media features aren't used either.
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-features', 'MediaRouter,GlobalMediaControls,HardwareMediaKeyHandling');
+
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
 }
@@ -93,15 +98,35 @@ let listCounter = 0;
 let msptCounter = 0;
 const CORES = os.cpus().length;
 
+// wmic is far lighter than a powershell spawn (~10MB vs ~100MB+ process churn
+// every tick). If it's missing/broken we flip the flag once and stay on PS.
+let wmicOk = true;
+
+function psSample(pid) {
+  return new Promise((resolve) => {
+    execFile('powershell', ['-NoProfile', '-Command',
+      `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { "$($p.CPU) $($p.WorkingSet64)" }`],
+      { timeout: 8000 }, (e, out) => {
+        const m = (out || '').trim().match(/([\d.]+)\s+(\d+)/);
+        resolve(m ? { cpuSec: parseFloat(m[1]), ws: Number(m[2]) } : null);
+      });
+  });
+}
+
 function sampleProc(pid) {
   return new Promise((resolve) => {
     if (IS_WIN) {
-      execFile('powershell', ['-NoProfile', '-Command',
-        `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { "$($p.CPU) $($p.WorkingSet64)" }`],
+      if (!wmicOk) return psSample(pid).then(resolve);
+      execFile('wmic', ['process', 'where', `processid=${pid}`, 'get', 'KernelModeTime,UserModeTime,WorkingSetSize', '/FORMAT:CSV'],
         { timeout: 8000 }, (e, out) => {
-          const m = (out || '').trim().match(/([\d.]+)\s+(\d+)/);
-          resolve(m ? { cpuSec: parseFloat(m[1]), ws: Number(m[2]) } : null);
+          const line = (out || '').trim().split(/\r?\n/).filter(Boolean).pop();
+          // CSV: Node,KernelModeTime,UserModeTime,WorkingSetSize (times in 100ns units)
+          const m = line && line.match(/,(\d+),(\d+),(\d+)/);
+          if (m) return resolve({ cpuSec: (Number(m[1]) + Number(m[2])) / 1e7, ws: Number(m[3]) });
+          wmicOk = false;
+          psSample(pid).then(resolve);
         });
+      return;
     } else {
       // BSD ps (macOS): %cpu is per-CPU (can exceed 100 on multicore), rss in KB
       execFile('ps', ['-p', String(pid), '-o', '%cpu=', '-o', 'rss='],

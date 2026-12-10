@@ -56,6 +56,29 @@ async function paperServerJar(version) {
   return { url: d.url, sha256: d.checksums && d.checksums.sha256, name: d.name, build: builds[0], javaMajor };
 }
 
+// Numeric compare for "1.21.4", "26.1" style version ids
+function cmpVer(a, b) {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+// Newest MC release that has a downloadable server jar for this type.
+// For Paper this is the newest Paper version — which may lag Mojang's
+// release by days/weeks, which is exactly what we want for auto-update.
+async function latestRelease(type) {
+  if (type === 'paper') {
+    const vs = await paperVersions();
+    if (!vs.length) throw new Error('Could not list Paper versions');
+    return vs.slice().sort(cmpVer).pop();
+  }
+  const manifest = await getJson(VANILLA_MANIFEST);
+  return manifest.latest.release;
+}
+
 async function getVersions(type) {
   return type === 'paper' ? paperVersions() : vanillaVersions();
 }
@@ -64,4 +87,4 @@ async function getJarInfo(type, version) {
   return type === 'paper' ? paperServerJar(version) : vanillaServerJar(version);
 }
 
-module.exports = { getVersions, getJarInfo };
+module.exports = { getVersions, getJarInfo, latestRelease };

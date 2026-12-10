@@ -264,7 +264,7 @@ function renderServerList() {
 
 // ---------- server form ----------
 let versionCache = {};
-async function loadVersions(type) {
+async function loadVersions(type, selected) {
   const sel = $('f-version');
   sel.innerHTML = '<option>Loading…</option>';
   try {
@@ -274,6 +274,16 @@ async function loadVersions(type) {
       const o = document.createElement('option');
       o.value = v; o.textContent = v;
       sel.appendChild(o);
+    }
+    if (selected) {
+      // the running version may be older than the newest listed, or a
+      // snapshot/auto-updated value not in the cache — keep it selectable
+      if (!versionCache[type].includes(selected)) {
+        const o = document.createElement('option');
+        o.value = selected; o.textContent = selected;
+        sel.appendChild(o);
+      }
+      sel.value = selected;
     }
   } catch (e) {
     sel.innerHTML = '<option>Failed to load — check internet</option>';
@@ -290,7 +300,7 @@ function fillForm(s) {
   $('form-delete').hidden = !s;
   $('eula-row').style.display = s ? 'none' : '';
   $('f-type').disabled = !!s;
-  $('f-version').disabled = !!s;
+  $('f-version').disabled = false;
 
   state.worldImport = null;
   $('world-picked').hidden = true;
@@ -306,11 +316,7 @@ function fillForm(s) {
   if (s) {
     $('f-name').value = s.name;
     $('f-type').value = s.type;
-    if (versionCache[s.type]) {
-      $('f-version').innerHTML = `<option>${s.version}</option>`;
-    } else {
-      $('f-version').innerHTML = `<option>${s.version}</option>`;
-    }
+    loadVersions(s.type, s.version);
     $('f-port').value = s.port;
     $('f-motd').value = s.motd;
     $('f-gamemode').value = s.gamemode;
@@ -325,6 +331,7 @@ function fillForm(s) {
     $('f-pvp').checked = s.pvp;
     $('f-onlinemode').checked = s.onlineMode;
     $('f-whitelist').checked = s.whitelist;
+    $('f-autoupdate').checked = s.autoUpdate !== false;
   } else {
     $('server-form').reset();
     $('f-port').value = 25565;
@@ -367,6 +374,7 @@ function formConfig() {
     pvp: $('f-pvp').checked,
     onlineMode: $('f-onlinemode').checked,
     whitelist: $('f-whitelist').checked,
+    autoUpdate: $('f-autoupdate').checked,
   };
 }
 

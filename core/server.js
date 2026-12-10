@@ -5,7 +5,7 @@ const { spawn, execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 const { DIRS } = require('./paths');
 const { downloadFile } = require('./download');
-const { getJarInfo } = require('./versions');
+const { getJarInfo, latestRelease } = require('./versions');
 const { ensureJava } = require('./java');
 
 const DEFAULT_PROPERTIES = {
@@ -134,6 +134,8 @@ class ServerManager extends EventEmitter {
       name: cfg.name,
       type: cfg.type,
       version: cfg.version,
+      jarVersion: cfg.version,   // which MC version server.jar actually is
+      autoUpdate: cfg.autoUpdate !== false,
       build: jar.build || null,
       javaMajor: jar.javaMajor || null,
       port: Number(cfg.port) || 25565,
@@ -166,6 +168,8 @@ class ServerManager extends EventEmitter {
     const full = {
       ...existing,
       name: cfg.name ?? existing.name,
+      version: cfg.version || existing.version,
+      autoUpdate: cfg.autoUpdate !== undefined ? !!cfg.autoUpdate : existing.autoUpdate !== false,
       port: Number(cfg.port) || existing.port,
       ramMb: Number(cfg.ramMb) || existing.ramMb,
       gamemode: cfg.gamemode || existing.gamemode,
@@ -289,7 +293,40 @@ class ServerManager extends EventEmitter {
     if (!cfg) throw new Error('Server not found');
     const dir = this.dir(id);
     const jarPath = path.join(dir, 'server.jar');
-    if (!fs.existsSync(jarPath)) throw new Error('server.jar is missing — recreate the server');
+
+    // --- Keep server.jar in sync with the wanted MC version ---
+    // Auto-update: resolve the newest release with a downloadable jar for this
+    // type (for Paper that's the newest version Paper actually ships builds
+    // for — which may lag Mojang's release, and that's the correct choice).
+    let wanted = cfg.version;
+    if (cfg.autoUpdate !== false) {
+      try {
+        const latest = await latestRelease(cfg.type);
+        if (latest) wanted = latest;
+      } catch (e) {
+        this.emit('console', { id, text: `[manager] Couldn't check for MC updates (${e.message}) — staying on ${cfg.version}.\n`, isErr: true });
+      }
+    }
+    if (!fs.existsSync(jarPath) || wanted !== cfg.jarVersion) {
+      try {
+        onProgress && onProgress('fetch-info', 0, null);
+        const jar = await getJarInfo(cfg.type, wanted);
+        if (wanted !== cfg.version || wanted !== cfg.jarVersion) {
+          this.emit('console', { id, text: `[manager] Updating to ${cfg.type === 'paper' ? 'Paper' : 'Vanilla'} ${wanted}${jar.build ? ` (build ${jar.build})` : ''}…\n`, isErr: false });
+        } else {
+          this.emit('console', { id, text: `[manager] server.jar missing — downloading ${wanted}…\n`, isErr: false });
+        }
+        await downloadFile(jar.url, jarPath, (d, t) => onProgress && onProgress('download-jar', d, t));
+        cfg.version = wanted;
+        cfg.jarVersion = wanted;
+        cfg.build = jar.build || null;
+        cfg.javaMajor = jar.javaMajor || cfg.javaMajor;
+        fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify(cfg, null, 2));
+      } catch (e) {
+        if (!fs.existsSync(jarPath)) throw e; // no usable jar at all
+        this.emit('console', { id, text: `[manager] Update to ${wanted} failed (${e.message}) — keeping ${cfg.jarVersion}.\n`, isErr: true });
+      }
+    }
 
     const java = await ensureJava(cfg.version, cfg.javaMajor, (phase, d, t) => onProgress && onProgress(phase, d, t));
 
