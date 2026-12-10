@@ -7,7 +7,7 @@ Unicode true
 !define APP_NAME    "Minecraft Server Manager"
 !define APP_EXE     "Minecraft Server Manager.exe"
 !define APP_ID      "MCServerManager"
-!define APP_VERSION "1.3.2"
+!define APP_VERSION "1.3.3"
 !define PUBLISHER   "MCServerManager"
 
 Name "${APP_NAME}"
@@ -56,6 +56,9 @@ Section "Install"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}" "NoRepair" 1
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+  ; Relaunch the app — also makes silent self-updates (Setup.exe /S) seamless.
+  Exec '"$INSTDIR\${APP_EXE}"'
 SectionEnd
 
 Section "Uninstall"

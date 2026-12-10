@@ -28,6 +28,30 @@ const DEFAULT_PLAYER = [
   { label: 'Ban player', cmd: 'ban {player}', show: 'always', danger: true },
 ];
 
+// Command suggestions shown while editing presets and in the console input.
+// Entries containing {player} are only offered where a player target exists
+// (the player-menu editor; not the console button editor or console input).
+const COMMANDS = [
+  // moderation (player-targeted)
+  'kick {player}', 'ban {player}', 'pardon {player}', 'op {player}', 'deop {player}',
+  'whitelist add {player}', 'whitelist remove {player}',
+  // gameplay (player-targeted)
+  'gamemode survival {player}', 'gamemode creative {player}', 'gamemode adventure {player}',
+  'gamemode spectator {player}', 'tp {player} ~ ~ ~',
+  'give {player} minecraft:diamond 16', 'xp add {player} 10 levels',
+  'effect give {player} instant_health 1 5', 'effect give {player} night_vision infinite',
+  'effect clear {player}', 'clear {player}', 'kill {player}', 'spectate',
+  'msg {player} Hello!', 'title {player} title "Welcome"',
+  // world / server control
+  'list', 'say Hello everyone!', 'stop', 'save-all', 'save-off', 'save-on',
+  'difficulty peaceful', 'difficulty easy', 'difficulty normal', 'difficulty hard',
+  'time set day', 'time set noon', 'time set night', 'weather clear', 'weather rain', 'weather thunder',
+  'gamerule keepInventory true', 'gamerule doDaylightCycle false', 'gamerule doMobSpawning true',
+  'gamerule sendCommandFeedback false', 'gamerule broadcastConsoleToOps false',
+  'seed', 'mspt', 'tps', 'worldborder set 1000', 'whitelist on', 'whitelist off', 'whitelist list',
+  'defaultgamemode survival', 'setworldspawn', 'spawnpoint', 'locate structure village',
+];
+
 const MAX_CONSOLE = 24;
 const MAX_PLAYER = 40;
 
@@ -50,7 +74,7 @@ function sanitizePlayer(list) {
     const label = clip(a && a.label, 48);
     const cmd = cleanCmd(a && a.cmd);
     if (!label || !cmd) continue;
-    out.push({ label, cmd, show: ['always', 'op', 'nonop'].includes(a.show) ? a.show : 'always', danger: !!a.danger });
+    out.push({ label, cmd, show: ['always', 'op', 'nonop', 'quiet'].includes(a.show) ? a.show : 'always', danger: !!a.danger });
   }
   return out;
 }
@@ -59,7 +83,7 @@ const resolveConsole = (settings) => (Array.isArray(settings && settings.console
 const resolvePlayer = (settings) => (Array.isArray(settings && settings.playerActions) ? sanitizePlayer(settings.playerActions) : DEFAULT_PLAYER);
 
 // Keys the UI may change through save-settings; everything else is ignored.
-const SETTING_KEYS = ['upnpEnabled', 'tunnelProvider', 'autoStart', 'activeServerId', 'consolePresets', 'playerActions'];
+const SETTING_KEYS = ['upnpEnabled', 'tunnelProvider', 'autoStart', 'activeServerId', 'consolePresets', 'playerActions', 'appAutoUpdate'];
 
 function sanitizePatch(patch) {
   const out = {};
@@ -81,6 +105,7 @@ function forRenderer(settings) {
     player: resolvePlayer(settings),
     defaults: { console: DEFAULT_CONSOLE, player: DEFAULT_PLAYER },
     limits: { console: MAX_CONSOLE, player: MAX_PLAYER },
+    commands: COMMANDS,
   };
 }
 

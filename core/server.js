@@ -30,6 +30,10 @@ const DEFAULT_PROPERTIES = {
   'enable-rcon': 'false',
   'enable-query': 'false',
   'enable-jmx-monitoring': 'false',
+  // commands typed into the app's console stay in the app — they are not
+  // broadcast to op'd players in-game
+  'broadcast-console-to-ops': 'false',
+  'broadcast-rcon-to-ops': 'false',
 };
 
 // ---------- console line parsing ----------
@@ -193,6 +197,7 @@ class ServerManager extends EventEmitter {
       spawnProtection: Number(cfg.spawnProtection) ?? 16,
       seed: cfg.seed || '',
       whitelist: !!cfg.whitelist,
+      hideFeedback: cfg.hideFeedback !== false,
       createdAt: new Date().toISOString(),
     };
     fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify(full, null, 2));
@@ -225,6 +230,7 @@ class ServerManager extends EventEmitter {
       spawnProtection: cfg.spawnProtection !== undefined ? Number(cfg.spawnProtection) : existing.spawnProtection,
       seed: cfg.seed !== undefined ? cfg.seed : existing.seed,
       whitelist: cfg.whitelist !== undefined ? !!cfg.whitelist : existing.whitelist,
+      hideFeedback: cfg.hideFeedback !== undefined ? !!cfg.hideFeedback : existing.hideFeedback !== false,
     };
     fs.writeFileSync(path.join(this.dir(id), 'server.json'), JSON.stringify(full, null, 2));
     writeProperties(this.dir(id), full);
@@ -335,17 +341,12 @@ class ServerManager extends EventEmitter {
     return { name: cfg.worldSource };
   }
 
-  async start(id, onProgress) {
-    if (this.running) throw new Error('A server is already running. Stop it first.');
-    const cfg = this.get(id);
-    if (!cfg) throw new Error('Server not found');
+  // Keep server.jar in sync with the wanted MC version (auto-update resolves
+  // the newest release with a downloadable jar — for Paper that's the newest
+  // version Paper actually ships builds for). Mutates cfg + server.json.
+  async _syncJar(id, cfg, onProgress) {
     const dir = this.dir(id);
     const jarPath = path.join(dir, 'server.jar');
-
-    // --- Keep server.jar in sync with the wanted MC version ---
-    // Auto-update: resolve the newest release with a downloadable jar for this
-    // type (for Paper that's the newest version Paper actually ships builds
-    // for — which may lag Mojang's release, and that's the correct choice).
     let wanted = cfg.version;
     if (cfg.autoUpdate !== false) {
       try {
@@ -377,6 +378,38 @@ class ServerManager extends EventEmitter {
         this.emit('console', { id, text: `[manager] Update to ${wanted} failed (${e.message}) — keeping ${cfg.jarVersion}.\n`, isErr: true });
       }
     }
+    return cfg;
+  }
+
+  // Periodic sweep (called on a 24h timer): tell the user when a newer
+  // Minecraft release exists for their servers. If a server is stopped and
+  // auto-update is on, fetch the jar now so the next start is instant.
+  async checkUpdates() {
+    for (const s of this.list()) {
+      if (s.autoUpdate === false) continue;
+      try {
+        const latest = await latestRelease(s.type);
+        if (!latest || latest === s.jarVersion) continue;
+        if (this.running && this.running.id === s.id) {
+          this.emit('console', { id: s.id, text: `[manager] Minecraft ${latest} is out — this server will update next time it restarts.\n`, isErr: false });
+        } else {
+          const cfg = this.get(s.id);
+          if (!cfg) continue;
+          this.emit('console', { id: s.id, text: `[manager] Minecraft ${latest} is out — downloading now so the next start is instant.\n`, isErr: false });
+          await this._syncJar(s.id, cfg);
+        }
+      } catch { /* offline etc. — silently try again next cycle */ }
+    }
+  }
+
+  async start(id, onProgress) {
+    if (this.running) throw new Error('A server is already running. Stop it first.');
+    const cfg = this.get(id);
+    if (!cfg) throw new Error('Server not found');
+    const dir = this.dir(id);
+    const jarPath = path.join(dir, 'server.jar');
+
+    await this._syncJar(id, cfg, onProgress);
 
     const java = await ensureJava(cfg.version, cfg.javaMajor, (phase, d, t) => onProgress && onProgress(phase, d, t));
 
@@ -466,6 +499,12 @@ class ServerManager extends EventEmitter {
         r.state = 'online';
         this.emit('status', { id: r.id, state: 'online' });
         this.emit('ready', { id: r.id });
+        // Persist the user's feedback-preference into the world: with
+        // sendCommandFeedback off, ops' chat-commands aren't announced to
+        // anyone (app-issued commands are already hidden via
+        // broadcast-console-to-ops=false).
+        const feedback = r.cfg.hideFeedback === false ? 'true' : 'false';
+        try { r.proc.stdin.write(`gamerule sendCommandFeedback ${feedback}\n`); } catch {}
       } else if (ev.type === 'stopping') {
         r.state = 'stopping';
         this.emit('status', { id: r.id, state: 'stopping' });

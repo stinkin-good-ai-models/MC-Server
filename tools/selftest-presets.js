@@ -37,12 +37,14 @@ const p = P.sanitizePlayer([
   { label: 'Fly', cmd: 'effect give {player} levitation', show: 'op', danger: 1 },
   { sep: true },
   { label: 'Odd', cmd: 'say {player}', show: 'sudo' },
+  { label: 'Sneaky', cmd: 'msg {player} hi', show: 'quiet' },
   { label: 'no command', cmd: '' },
 ]);
 assert.deepStrictEqual(p, [
   { label: 'Fly', cmd: 'effect give {player} levitation', show: 'op', danger: true },
   { sep: true },
   { label: 'Odd', cmd: 'say {player}', show: 'always', danger: false },
+  { label: 'Sneaky', cmd: 'msg {player} hi', show: 'quiet', danger: false },
 ]);
 
 // not an array -> null (falls back to defaults), never throws
@@ -64,5 +66,14 @@ assert.deepStrictEqual(r.console, [{ label: 'a', cmd: 'b' }]);
 assert.deepStrictEqual(r.player, P.DEFAULT_PLAYER);
 assert.deepStrictEqual(r.defaults.console, P.DEFAULT_CONSOLE);
 assert.deepStrictEqual(r.limits, { console: 24, player: 40 });
+
+// command suggestions: sane, single-line, no leading slash needed
+assert.ok(Array.isArray(r.commands) && r.commands.length > 20);
+for (const c of r.commands) {
+  assert.strictEqual(typeof c, 'string');
+  assert.ok(!/[\r\n\/]/.test(c), 'suggestions must be plain commands: ' + c);
+}
+assert.ok(r.commands.some((c) => c.includes('{player}')), 'has player-targeted suggestions');
+assert.ok(r.commands.some((c) => !c.includes('{player}')), 'has console suggestions');
 
 console.log('presets: all checks passed');

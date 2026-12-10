@@ -31,9 +31,12 @@ contextBridge.exposeInMainWorld('mc', {
   pickPath: (opts) => invoke('pick-path', opts),
   openPath: (which) => invoke('open-path', which),
   openUrl: (url) => invoke('open-url', url),
+  updateCheck: () => invoke('update-check'),
+  updateDownload: () => invoke('update-download'),
+  updateApply: () => invoke('update-apply'),
 
   on: (channel, cb) => {
-    const valid = ['console', 'server-status', 'servers', 'progress', 'network', 'tunnel-claim', 'tunnel-status', 'tick', 'playit-state', 'playit-link'];
+    const valid = ['console', 'server-status', 'servers', 'progress', 'network', 'tunnel-claim', 'tunnel-status', 'tick', 'playit-state', 'playit-link', 'update-available'];
     if (!valid.includes(channel)) return;
     const listener = (_e, data) => cb(data);
     ipcRenderer.on(channel, listener);

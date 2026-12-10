@@ -197,14 +197,15 @@
             <label class="slider-label">RAM — <b id="ram-value">4 GB</b>
               <input type="range" id="f-ram" min="1" max="16" step="1" value="4">
               <div class="slider-scale"><span>1 GB</span><span id="ram-max-label"></span></div>
-              <div class="muted small">8+ GB automatically uses spike-free ZGC on Java 21+. 4–8 GB is plenty for most servers — more doesn't always help.</div>
+              <div class="muted small">8+ GB automatically uses spike-free ZGC on Java 21+. 4–8 GB is plenty for most servers — more doesn't always help. The max keeps ~20% of your RAM free for the OS.</div>
             </label>
 
             <div class="toggles">
               <label class="toggle"><input type="checkbox" id="f-pvp" checked><span></span> PvP</label>
               <label class="toggle"><input type="checkbox" id="f-onlinemode" checked><span></span> Online mode <em class="hint" title="ON: only real Minecraft accounts can join (recommended). OFF: cracked/unofficial clients can join — anyone can claim any username, including yours.">?</em></label>
               <label class="toggle"><input type="checkbox" id="f-whitelist"><span></span> Whitelist</label>
-              <label class="toggle"><input type="checkbox" id="f-autoupdate" checked><span></span> Auto-update to newest MC release <em class="hint" title="Every time the server starts it checks for a newer release and updates the jar automatically (worlds are kept). Uncheck to pin the version above.">?</em></label>
+              <label class="toggle"><input type="checkbox" id="f-hidefeedback" checked><span></span> Hide commands <em class="hint" title="Commands run by operators (and from this app) don't show up in players' chat. Turn off if you want everyone to see command feedback.">?</em></label>
+              <label class="toggle"><input type="checkbox" id="f-autoupdate" checked><span></span> Auto-update to newest MC release <em class="hint" title="Every time the server starts (and once a day while the app stays open) it checks for a newer release and updates the jar automatically (worlds are kept). Uncheck to pin the version above.">?</em></label>
             </div>
 
             <label class="eula" id="eula-row">
@@ -360,7 +361,14 @@
         </div>
         <div class="card">
           <div class="card-title">About</div>
-          <p class="muted small">Minecraft Server Manager v1.3.2 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
+          <p class="muted small">Minecraft Server Manager v1.3.3 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
+          <label class="toggle"><input type="checkbox" id="s-appupdate" checked><span class="slider"></span><span> Check for a new app version once a day</span></label>
+          <div class="btn-row" style="margin-top:8px">
+            <button class="btn btn-ghost btn-sm" id="update-check">Check now</button>
+            <button class="btn btn-primary btn-sm hidden" id="update-get">Get update</button>
+            <button class="btn btn-primary btn-sm hidden" id="update-apply">Restart &amp; update</button>
+          </div>
+          <p class="muted small" id="update-status"></p>
         </div>
       </div>
     </section>

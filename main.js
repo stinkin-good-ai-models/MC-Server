@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
 const { spawn, execFile } = require('child_process');
 const { ROOT, DIRS, IS_WIN, IS_MAC } = require('./core/paths');
 const config = require('./core/config');
@@ -11,6 +12,8 @@ const network = require('./core/network');
 const portmap = require('./core/portmap');
 const presets = require('./core/presets');
 const tunnels = require('./core/tunnel');
+const updater = require('./core/updater');
+const { downloadFile } = require('./core/download');
 
 let win = null;
 
@@ -414,9 +417,82 @@ app.whenReady().then(() => {
       if (n) send('console', { id: null, text: `[network] Removed ${n} leftover port-forward(s) from a previous session.\n`, isErr: false });
     }, 8000).unref();
   }
+
+  // Daily upkeep: look for a newer app release on GitHub and a newer
+  // Minecraft release for each server (the app stays open — it just notifies
+  // or pre-downloads so nothing has to be closed "when needed").
+  const dailyCheck = async () => {
+    if (config.load().appAutoUpdate !== false) await checkAppUpdate(false);
+    try { await servers.checkUpdates(); } catch {}
+  };
+  setTimeout(dailyCheck, 30000).unref();
+  setInterval(dailyCheck, 24 * 3600 * 1000).unref();
 });
 
 app.on('window-all-closed', () => app.quit());
+
+// ---------- App self-update ----------
+const APP_VERSION = require('./package.json').version;
+let pendingUpdate = null; // { tag, url, name, size, path? }
+
+async function checkAppUpdate(manual) {
+  let r;
+  try {
+    r = await updater.check(APP_VERSION);
+  } catch (e) {
+    r = { error: e.message };
+  }
+  if (r.error) {
+    if (manual) send('console', { id: null, text: `[update] Update check failed: ${r.error}\n`, isErr: true });
+    return r;
+  }
+  if (!r.update) {
+    if (manual) send('console', { id: null, text: `[update] You're on the latest version (v${APP_VERSION}).\n`, isErr: false });
+    return r;
+  }
+  if (pendingUpdate && pendingUpdate.tag === r.tag) return r; // already known
+  pendingUpdate = r;
+  send('console', { id: null, text: `[update] New version ${r.tag} available — Settings → About → "Get update".\n`, isErr: false });
+  send('update-available', { tag: r.tag, name: r.name, size: r.size, downloaded: false });
+  return r;
+}
+
+async function applyUpdate() {
+  if (!pendingUpdate || !pendingUpdate.path) throw new Error('No update downloaded yet');
+  if (!app.isPackaged) throw new Error('Updates only apply to installed builds');
+  if (IS_WIN) {
+    // The installer can't overwrite a running exe: spawn a watcher that waits
+    // for this process to exit, then silently installs + relaunches (the
+    // installer itself starts the new version at the end).
+    spawn('cmd', ['/c', `for /l %i in (1,1,120) do @(tasklist /FI "IMAGENAME eq Minecraft Server Manager.exe" | find /i "Minecraft" >nul && timeout /t 2 /nobreak >nul) & "${pendingUpdate.path}" /S`], { detached: true, stdio: 'ignore', shell: false }).unref();
+    setTimeout(() => app.quit(), 300);
+    return { ok: true };
+  }
+  if (IS_MAC) {
+    // Swap the running .app bundle for the new one, then relaunch.
+    const exe = app.getPath('exe'); // …/X.app/Contents/MacOS/X
+    const bundle = path.resolve(exe, '..', '..', '..');
+    if (!bundle.endsWith('.app')) throw new Error('Not running from an .app bundle');
+    const stage = path.join(os.tmpdir(), `mcsm-update-${Date.now()}`);
+    fs.mkdirSync(stage, { recursive: true });
+    execFile('tar', ['-xzf', pendingUpdate.path, '-C', stage], () => {
+      try {
+        const newApp = fs.readdirSync(stage).find((d) => d.endsWith('.app'));
+        if (!newApp) throw new Error('Archive has no .app');
+        const backup = bundle + '.prev';
+        fs.rmSync(backup, { recursive: true, force: true });
+        fs.renameSync(bundle, backup);
+        fs.renameSync(path.join(stage, newApp), bundle);
+        app.relaunch();
+        app.exit(0);
+      } catch (e) {
+        send('console', { id: null, text: `[update] Install failed: ${e.message}\n`, isErr: true });
+      }
+    });
+    return { ok: true };
+  }
+  throw new Error('Unsupported platform');
+}
 
 // Quit = stop the server cleanly (so the world is saved), then close the router
 // port and any tunnel. Hard-kill only as a last resort.
@@ -563,6 +639,18 @@ ipcMain.handle('open-url', (_e, url) => {
 // Add a firewall rule for the java runtime.
 // Windows: elevated netsh/PowerShell (one UAC prompt).
 // macOS: Application Firewall via socketfilterfw (one GUI password prompt).
+ipcMain.handle('update-check', async () => checkAppUpdate(true));
+ipcMain.handle('update-download', async () => {
+  if (!pendingUpdate || !pendingUpdate.url) throw new Error('No update available');
+  if (pendingUpdate.path) return { ok: true, tag: pendingUpdate.tag };
+  const dest = path.join(os.tmpdir(), pendingUpdate.name);
+  await downloadFile(pendingUpdate.url, dest, (d, t) => progress('app-update', d, t));
+  pendingUpdate.path = dest;
+  send('update-available', { tag: pendingUpdate.tag, name: pendingUpdate.name, size: pendingUpdate.size, downloaded: true });
+  send('console', { id: null, text: `[update] ${pendingUpdate.tag} downloaded — click "Restart & update" to apply.\n`, isErr: false });
+  return { ok: true, tag: pendingUpdate.tag };
+});
+ipcMain.handle('update-apply', async () => applyUpdate());
 ipcMain.handle('firewall-allow', async () => {
   const javas = java.listInstalled().managed.map((r) => r.exe);
   const sys = java.systemJava();

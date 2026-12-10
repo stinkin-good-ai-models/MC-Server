@@ -133,6 +133,51 @@ function iconBtn(text, title, disabled, fn, cls = '') {
   return b;
 }
 
+// Search-as-you-type for command fields: shows matching MC commands under the
+// input; click (or arrows + Enter) fills the field. Player editors also get
+// {player}-templated suggestions; a leading "/" is optional everywhere.
+function attachSuggest(input, forPlayer) {
+  const wrap = document.createElement('div');
+  wrap.className = 'cmd-wrap';
+  input.parentNode.insertBefore(wrap, input);
+  wrap.appendChild(input);
+  const dd = document.createElement('div');
+  dd.className = 'cmd-suggest';
+  dd.hidden = true;
+  wrap.appendChild(dd);
+  const items = () => (state.presets.commands || []).filter((c) => forPlayer || !c.includes('{player}'));
+  const pick = (m) => { input.value = m; input.dispatchEvent(new Event('input')); dd.hidden = true; input.focus(); };
+  input.addEventListener('input', () => {
+    const q = input.value.trim().replace(/^\/+/, '').toLowerCase();
+    const hits = q ? items().filter((c) => c.toLowerCase().startsWith(q) || c.split(' ')[0].startsWith(q)).slice(0, 8) : [];
+    if (!hits.length || hits[0] === input.value.trim().replace(/^\/+/, '')) { dd.hidden = true; return; }
+    dd.innerHTML = '';
+    for (const m of hits) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cmd-sug-item';
+      b.textContent = m;
+      b.onmousedown = (e) => { e.preventDefault(); pick(m); }; // fires before blur
+      dd.appendChild(b);
+    }
+    dd.hidden = false;
+  });
+  input.addEventListener('blur', () => setTimeout(() => { dd.hidden = true; }, 120));
+  input.addEventListener('keydown', (e) => {
+    if (dd.hidden) return;
+    const btns = [...dd.children];
+    const cur = btns.findIndex((b) => b.classList.contains('sel'));
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = e.key === 'ArrowDown' ? Math.min(cur + 1, btns.length - 1) : Math.max(cur - 1, 0);
+      btns.forEach((b, i) => b.classList.toggle('sel', i === n));
+    } else if (e.key === 'Enter' && cur >= 0) {
+      e.preventDefault();
+      pick(btns[cur].textContent);
+    } else if (e.key === 'Escape') dd.hidden = true;
+  });
+}
+
 function buildPresetRow(kind, item, i, n) {
   const list = drafts[kind];
   const row = document.createElement('div');
@@ -166,11 +211,12 @@ function buildPresetRow(kind, item, i, n) {
   const label = mk('', KINDS[kind].label, 'Button text', item.label, (v) => { item.label = v; });
   const cmd = mk('mono', 256, kind === 'player' ? 'command, e.g. gamemode creative {player}' : 'command, e.g. time set day', item.cmd, (v) => { item.cmd = v; });
   row.append(label, cmd);
+  attachSuggest(cmd, kind === 'player');
 
   if (kind === 'player') {
     const sel = document.createElement('select');
     sel.className = 'input';
-    for (const [v, t] of [['always', 'Everyone'], ['nonop', 'Non-operators'], ['op', 'Operators']]) {
+    for (const [v, t] of [['always', 'Everyone'], ['nonop', 'Non-operators'], ['op', 'Operators'], ['quiet', 'Silent (app console only)']]) {
       const o = document.createElement('option');
       o.value = v; o.textContent = t;
       sel.appendChild(o);
@@ -273,9 +319,20 @@ function openPlayerMenu(name, x, y) {
     b.className = 'ctx-item' + (a.danger ? ' danger' : '');
     b.textContent = a.label;
     b.title = a.cmd.split('{player}').join(name);
-    b.onclick = () => {
+    b.onclick = async () => {
       closeCtx();
-      mc.sendCommand(a.cmd.split('{player}').join(name)).catch((e) => toast(e.message, 'err'));
+      const cmd = a.cmd.split('{player}').join(name).replace(/^\/+/, '');
+      try {
+        if (a.show === 'quiet') {
+          // silent: hide feedback, run, restore the server's configured state
+          const restore = (state.running.cfg && state.running.cfg.hideFeedback === false) ? 'true' : 'false';
+          await mc.sendCommand('gamerule sendCommandFeedback false');
+          await mc.sendCommand(cmd);
+          await mc.sendCommand(`gamerule sendCommandFeedback ${restore}`);
+        } else {
+          await mc.sendCommand(cmd);
+        }
+      } catch (e) { toast(e.message, 'err'); }
     };
     menu.appendChild(b);
   }
@@ -513,6 +570,7 @@ function fillForm(s) {
     $('f-pvp').checked = s.pvp;
     $('f-onlinemode').checked = s.onlineMode;
     $('f-whitelist').checked = s.whitelist;
+    $('f-hidefeedback').checked = s.hideFeedback !== false;
     $('f-autoupdate').checked = s.autoUpdate !== false;
   } else {
     $('server-form').reset();
@@ -556,6 +614,7 @@ function formConfig() {
     pvp: $('f-pvp').checked,
     onlineMode: $('f-onlinemode').checked,
     whitelist: $('f-whitelist').checked,
+    hideFeedback: $('f-hidefeedback').checked,
     autoUpdate: $('f-autoupdate').checked,
   };
 }
@@ -721,7 +780,7 @@ function bind() {
   // console
   const sendCmd = () => {
     const inp = $('console-input');
-    const cmd = inp.value.trim();
+    const cmd = inp.value.trim().replace(/^\/+/, ''); // "/" is optional
     if (!cmd) return;
     if (state.running.state !== 'online' && state.running.state !== 'starting') {
       return toast('No server is running', 'err');
@@ -730,8 +789,9 @@ function bind() {
     sysLine('> ' + cmd);
     inp.value = '';
   };
+  attachSuggest($('console-input'), false);
   $('console-send').onclick = sendCmd;
-  $('console-input').onkeydown = (e) => { if (e.key === 'Enter') sendCmd(); };
+  $('console-input').onkeydown = (e) => { if (e.key === 'Enter' && !e.defaultPrevented) sendCmd(); };
   $('console-clear').onclick = () => { $('console-log').innerHTML = ''; };
   $('chips-edit').onclick = () => {
     document.querySelector('.nav-item[data-panel="settings"]').click();
@@ -822,6 +882,33 @@ function bind() {
 
   // settings
   $('s-autostart').onchange = (e) => mc.saveSettings({ autoStart: e.target.checked });
+  $('s-appupdate').onchange = (e) => mc.saveSettings({ appAutoUpdate: e.target.checked });
+  $('update-check').onclick = async () => {
+    const st = $('update-status');
+    st.textContent = 'Checking…';
+    const r = await mc.updateCheck();
+    if (r && r.error) st.textContent = 'Could not check: ' + r.error + ' (the releases repo may be private)';
+    else if (r && r.update) st.textContent = `Update ${r.tag} available (${Math.round((r.size || 0) / 1e6)} MB).`;
+    else st.textContent = 'You are on the latest version.';
+  };
+  $('update-get').onclick = async () => {
+    const st = $('update-status');
+    st.textContent = 'Downloading…';
+    try {
+      const r = await mc.updateDownload();
+      if (r.ok) { $('update-apply').classList.remove('hidden'); st.textContent = 'Downloaded — restart to finish updating.'; }
+    } catch (e) { st.textContent = 'Download failed: ' + e.message; }
+  };
+  $('update-apply').onclick = async () => {
+    try { await mc.updateApply(); } catch (e) { toast(e.message, 'err'); }
+  };
+  mc.on('update-available', (u) => {
+    $('update-get').classList.toggle('hidden', !u || u.downloaded || !u.url);
+    $('update-apply').classList.toggle('hidden', !u || !u.downloaded);
+    $('update-status').textContent = u ? (u.downloaded
+      ? `Update ${u.tag} downloaded — restart to finish updating.`
+      : `Update ${u.tag} available${u.url ? '' : ' (no download for this platform)'}.`) : '';
+  });
   $('s-upnp').onchange = (e) => mc.saveSettings({ upnpEnabled: e.target.checked });
   $('s-tunnelfb').onchange = (e) => mc.saveSettings({ tunnelProvider: e.target.checked ? 'auto' : 'none' });
   $('set-open-folder').onclick = () => mc.openPath('root');
@@ -948,13 +1035,15 @@ mc.on('tunnel-status', (t) => {
     document.querySelector('label.toggle.big').childNodes[2].textContent = ' Start at login';
   }
 
-  const maxRam = Math.max(8, Math.min(64, Math.floor(s.totalMemMb / 1024) - 4));
+  // Reserve ~20% of total RAM for the OS rather than a fixed 4 GB.
+  const maxRam = Math.max(8, Math.min(64, Math.floor(s.totalMemMb / 1024 * 0.8)));
   $('ram-max-label').textContent = maxRam + ' GB';
   $('f-ram').max = maxRam;
   $('s-autostart').checked = !!s.settings.autoStart;
   $('s-upnp').checked = s.settings.upnpEnabled !== false;
   $('s-tunnelfb').checked = (s.settings.tunnelProvider || 'none') !== 'none';
   $('net-tunnel-provider').value = s.settings.tunnelProvider || 'none';
+  $('s-appupdate').checked = s.settings.appAutoUpdate !== false;
   $('net-public-ip').textContent = '—';
   $('set-root').textContent = s.root;
   $('console-server-name').textContent = '';

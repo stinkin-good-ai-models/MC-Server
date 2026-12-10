@@ -273,6 +273,21 @@ input[type="range"] { width: 100%; accent-color: var(--green); margin-top: 8px; 
   padding: 14px 16px; white-space: pre-wrap; word-break: break-word;
   background: #0a0e15;
 }
+/* command suggestion dropdown (editors + console input) */
+.cmd-wrap { position: relative; min-width: 0; }
+.cmd-wrap .input { width: 100%; }
+.console-input-row .cmd-wrap { flex: 1; }
+.cmd-suggest {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 60;
+  background: var(--card2); border: 1px solid var(--border-hi); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5); overflow: hidden;
+}
+.cmd-sug-item {
+  display: block; width: 100%; text-align: left; border: 0; background: none;
+  color: var(--text); font-family: var(--mono); font-size: 12px; padding: 7px 10px; cursor: pointer;
+}
+.cmd-sug-item:hover, .cmd-sug-item.sel { background: var(--accent); color: #fff; }
+
 .console-input-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .console-prompt { color: var(--green); font-weight: 800; font-size: 17px; }
 .console-input { font-family: var(--mono); flex: 1; }
