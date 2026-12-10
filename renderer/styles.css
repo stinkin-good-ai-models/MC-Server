@@ -165,9 +165,10 @@ h1 { font-size: 22px; font-weight: 700; margin-bottom: 20px; letter-spacing: .2p
 .net-grid .card.wide { grid-column: 1 / -1; }
 .preset-head, .preset-row { display: grid; align-items: center; gap: 8px; }
 .preset-head { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 10px 0 6px; padding: 0 2px; }
-.preset-head.console, .preset-row.console { grid-template-columns: 58px minmax(110px, 1fr) minmax(180px, 2.4fr) 34px; }
 .preset-head.player, .preset-row.player { grid-template-columns: 58px minmax(120px, 1.1fr) minmax(160px, 1.8fr) 118px 40px 34px; }
+.preset-row.pc { grid-template-columns: 20px minmax(84px, 108px) minmax(0, 1fr) 26px; gap: 5px; }
 .preset-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+#edit-console { gap: 4px; margin-top: 10px; }
 .preset-row .input { padding: 7px 10px; font-size: 13px; }
 .preset-row .input.mono { font-family: var(--mono); font-size: 12.5px; }
 .preset-row.invalid .input { border-color: var(--red); }
@@ -175,6 +176,13 @@ h1 { font-size: 22px; font-weight: 700; margin-bottom: 20px; letter-spacing: .2p
 .preset-row.sep .sep-line { border-top: 1px dashed var(--border-hi); position: relative; height: 0; }
 .preset-row.sep .sep-line::after { content: "divider"; position: absolute; top: -8px; left: 50%; transform: translateX(-50%); background: var(--card); padding: 0 8px; }
 .preset-mv { display: flex; gap: 2px; }
+/* console editor: slim stacked arrows + tighter inputs, inside a half-width card */
+.preset-row.pc .preset-mv { flex-direction: column; gap: 1px; }
+.preset-row.pc .icon-btn { width: 20px; height: 12px; font-size: 8px; line-height: 9px; border-radius: 4px; padding: 0; }
+.preset-row.pc .icon-btn.del { width: 26px; height: 24px; font-size: 11px; line-height: 1; }
+.preset-row.pc .input { padding: 4px 8px; font-size: 12px; }
+.preset-row.pc .input.mono { font-size: 11.5px; }
+#card-console-presets .preset-list .muted.small { padding: 2px; }
 .icon-btn { background: var(--card2); border: 1px solid var(--border); color: var(--muted); border-radius: 6px; width: 26px; height: 28px; cursor: pointer; font-size: 11px; }
 .icon-btn:hover:not(:disabled) { color: var(--text); border-color: var(--border-hi); }
 .icon-btn:disabled { opacity: .3; cursor: default; }

@@ -136,7 +136,7 @@ function iconBtn(text, title, disabled, fn, cls = '') {
 function buildPresetRow(kind, item, i, n) {
   const list = drafts[kind];
   const row = document.createElement('div');
-  row.className = `preset-row ${kind}` + (item.sep ? ' sep' : '');
+  row.className = `preset-row ${kind === 'console' ? 'pc' : kind}` + (item.sep ? ' sep' : '');
 
   const mv = document.createElement('div');
   mv.className = 'preset-mv';
