@@ -7,7 +7,7 @@ Unicode true
 !define APP_NAME    "Minecraft Server Manager"
 !define APP_EXE     "Minecraft Server Manager.exe"
 !define APP_ID      "MCServerManager"
-!define APP_VERSION "1.3.5"
+!define APP_VERSION "1.3.6"
 !define PUBLISHER   "MCServerManager"
 
 Name "${APP_NAME}"
