@@ -71,31 +71,198 @@ function appendConsole(text, isErr) {
 function sysLine(text) { appendConsole(`[manager] ${text}`, false); }
 
 // ---------- player context menu ----------
-const PLAYER_ACTIONS = [
-  { label: 'Gamemode: Survival', cmd: (p) => `gamemode survival ${p}` },
-  { label: 'Gamemode: Creative', cmd: (p) => `gamemode creative ${p}` },
-  { label: 'Gamemode: Adventure', cmd: (p) => `gamemode adventure ${p}` },
-  { label: 'Gamemode: Spectator', cmd: (p) => `gamemode spectator ${p}` },
-  { sep: true },
-  { label: 'Make operator (allow commands)', cmd: (p) => `op ${p}`, when: (p, ops) => !ops.has(p) },
-  { label: 'Remove operator', cmd: (p) => `deop ${p}`, when: (p, ops) => ops.has(p) },
-  { sep: true },
-  { label: 'Kick player', cmd: (p) => `kick ${p}` },
-  { label: 'Ban player', cmd: (p) => `ban ${p}`, danger: true },
-];
+// ---------- command presets (console buttons + player menu) ----------
+// Lists come from the backend (defaults or the user's saved version).
+const drafts = { console: [], player: [] };   // what the Settings editors are showing
+const saveSeq = { console: 0, player: 0 };
+const saveTimers = {};
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+function runConsolePreset(cmd) {
+  if (state.running.state !== 'online') return toast('No server is running', 'err');
+  mc.sendCommand(cmd).catch((e) => toast(e.message, 'err'));
+  sysLine('> ' + cmd);
+}
+
+function renderChips() {
+  const wrap = $('console-chips');
+  wrap.innerHTML = '';
+  for (const p of state.presets.console) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = p.label;
+    b.title = p.cmd;
+    b.onclick = () => runConsolePreset(p.cmd);
+    wrap.appendChild(b);
+  }
+  if (!state.presets.console.length) {
+    const m = document.createElement('span');
+    m.className = 'muted small';
+    m.textContent = 'No quick buttons yet — add some with ✎ Edit';
+    wrap.appendChild(m);
+  }
+}
+
+const KINDS = {
+  console: { key: 'consolePresets', limit: () => state.presets.limits.console, label: 32, add: () => ({ label: '', cmd: '' }) },
+  player: { key: 'playerActions', limit: () => state.presets.limits.player, label: 48, add: () => ({ label: '', cmd: '', show: 'always', danger: false }) },
+};
+
+async function savePresets(kind) {
+  const seq = ++saveSeq[kind];
+  try {
+    const r = await mc.saveSettings({ [KINDS[kind].key]: clone(drafts[kind]) });
+    if (seq !== saveSeq[kind]) return; // a newer save is in flight
+    state.presets = r.presets;
+    if (kind === 'console') renderChips();
+  } catch (e) { toast('Could not save: ' + e.message, 'err'); }
+}
+function scheduleSave(kind) {
+  clearTimeout(saveTimers[kind]);
+  saveTimers[kind] = setTimeout(() => savePresets(kind), 450);
+}
+
+function iconBtn(text, title, disabled, fn, cls = '') {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'icon-btn ' + cls;
+  b.textContent = text;
+  b.title = title;
+  b.disabled = disabled;
+  b.onclick = fn;
+  return b;
+}
+
+function buildPresetRow(kind, item, i, n) {
+  const list = drafts[kind];
+  const row = document.createElement('div');
+  row.className = `preset-row ${kind}` + (item.sep ? ' sep' : '');
+
+  const mv = document.createElement('div');
+  mv.className = 'preset-mv';
+  const swap = (j) => () => { [list[i], list[j]] = [list[j], list[i]]; renderEditor(kind); savePresets(kind); };
+  mv.append(iconBtn('▲', 'Move up', i === 0, swap(i - 1)), iconBtn('▼', 'Move down', i === n - 1, swap(i + 1)));
+  row.appendChild(mv);
+
+  const del = iconBtn('✕', 'Remove', false, () => { list.splice(i, 1); renderEditor(kind); savePresets(kind); }, 'del');
+
+  if (item.sep) {
+    const line = document.createElement('div');
+    line.className = 'sep-line';
+    row.append(line, del);
+    return row;
+  }
+
+  const mk = (cls, max, ph, val, onInput) => {
+    const inp = document.createElement('input');
+    inp.className = 'input ' + cls;
+    inp.maxLength = max;
+    inp.placeholder = ph;
+    inp.value = val;
+    inp.spellcheck = false;
+    inp.oninput = () => { onInput(inp.value); row.classList.toggle('invalid', !item.label.trim() || !item.cmd.trim()); scheduleSave(kind); };
+    return inp;
+  };
+  const label = mk('', KINDS[kind].label, 'Button text', item.label, (v) => { item.label = v; });
+  const cmd = mk('mono', 256, kind === 'player' ? 'command, e.g. gamemode creative {player}' : 'command, e.g. time set day', item.cmd, (v) => { item.cmd = v; });
+  row.append(label, cmd);
+
+  if (kind === 'player') {
+    const sel = document.createElement('select');
+    sel.className = 'input';
+    for (const [v, t] of [['always', 'Everyone'], ['nonop', 'Non-operators'], ['op', 'Operators']]) {
+      const o = document.createElement('option');
+      o.value = v; o.textContent = t;
+      sel.appendChild(o);
+    }
+    sel.value = item.show || 'always';
+    sel.onchange = () => { item.show = sel.value; scheduleSave(kind); };
+    const red = document.createElement('label');
+    red.className = 'preset-red';
+    red.title = 'Show in red (for risky actions like ban)';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!item.danger;
+    cb.onchange = () => { item.danger = cb.checked; scheduleSave(kind); };
+    red.appendChild(cb);
+    row.append(sel, red);
+  }
+  row.appendChild(del);
+  row.classList.toggle('invalid', !!(item.label || item.cmd) && (!item.label.trim() || !item.cmd.trim()));
+  return row;
+}
+
+function renderEditor(kind) {
+  const list = $('edit-' + kind);
+  list.innerHTML = '';
+  const d = drafts[kind];
+  d.forEach((item, i) => list.appendChild(buildPresetRow(kind, item, i, d.length)));
+  if (!d.length) {
+    const m = document.createElement('div');
+    m.className = 'muted small';
+    m.textContent = 'Nothing here yet — add one below, or reset to the defaults.';
+    list.appendChild(m);
+  }
+  const full = d.length >= KINDS[kind].limit();
+  $(kind + '-add').disabled = full;
+  if (kind === 'player') $('player-add-sep').disabled = full;
+}
+
+function loadDrafts() {
+  drafts.console = clone(state.presets.console);
+  drafts.player = clone(state.presets.player);
+  renderEditor('console');
+  renderEditor('player');
+}
+
+function addPreset(kind, item) {
+  if (drafts[kind].length >= KINDS[kind].limit()) return;
+  drafts[kind].push(item);
+  renderEditor(kind);
+  const rows = $('edit-' + kind).querySelectorAll('.preset-row');
+  const inp = rows[rows.length - 1].querySelector('input');
+  if (inp && !item.sep) inp.focus();
+  if (item.sep) savePresets(kind);
+}
+
+async function resetPresets(kind) {
+  if (!confirm('Replace this list with the built-in defaults? Your changes to it will be lost.')) return;
+  const r = await mc.saveSettings({ [KINDS[kind].key]: null });
+  state.presets = r.presets;
+  drafts[kind] = clone(state.presets.defaults[kind]);
+  renderEditor(kind);
+  if (kind === 'console') renderChips();
+  toast('Defaults restored');
+}
 
 function closeCtx() { $('ctx-menu').hidden = true; }
 
 function openPlayerMenu(name, x, y) {
   const menu = $('ctx-menu');
   const ops = new Set(state.running.ops || []);
+  const isOp = ops.has(name);
   menu.innerHTML = '';
   const head = document.createElement('div');
   head.className = 'ctx-name';
-  head.textContent = name + (ops.has(name) ? ' ★ operator' : '');
+  head.textContent = name + (isOp ? ' ★ operator' : '');
   menu.appendChild(head);
-  for (const a of PLAYER_ACTIONS) {
-    if (a.when && !a.when(name, ops)) continue;
+
+  // visible entries only, with no leading/trailing/double dividers
+  const vis = [];
+  for (const a of state.presets.player) {
+    if (!a.sep && ((a.show === 'op' && !isOp) || (a.show === 'nonop' && isOp))) continue;
+    if (a.sep && (!vis.length || vis[vis.length - 1].sep)) continue;
+    vis.push(a);
+  }
+  while (vis.length && vis[vis.length - 1].sep) vis.pop();
+
+  if (!vis.length) {
+    const m = document.createElement('div');
+    m.className = 'ctx-name';
+    m.textContent = 'No actions — add some in Settings';
+    menu.appendChild(m);
+  }
+  for (const a of vis) {
     if (a.sep) {
       const s = document.createElement('div');
       s.className = 'ctx-sep';
@@ -105,9 +272,10 @@ function openPlayerMenu(name, x, y) {
     const b = document.createElement('button');
     b.className = 'ctx-item' + (a.danger ? ' danger' : '');
     b.textContent = a.label;
+    b.title = a.cmd.split('{player}').join(name);
     b.onclick = () => {
       closeCtx();
-      mc.sendCommand(a.cmd(name)).catch((e) => toast(e.message, 'err'));
+      mc.sendCommand(a.cmd.split('{player}').join(name)).catch((e) => toast(e.message, 'err'));
     };
     menu.appendChild(b);
   }
@@ -565,13 +733,15 @@ function bind() {
   $('console-send').onclick = sendCmd;
   $('console-input').onkeydown = (e) => { if (e.key === 'Enter') sendCmd(); };
   $('console-clear').onclick = () => { $('console-log').innerHTML = ''; };
-  document.querySelectorAll('.chip').forEach((c) => {
-    c.onclick = () => {
-      if (state.running.state !== 'online') return toast('No server is running', 'err');
-      mc.sendCommand(c.dataset.cmd);
-      sysLine('> ' + c.dataset.cmd);
-    };
-  });
+  $('chips-edit').onclick = () => {
+    document.querySelector('.nav-item[data-panel="settings"]').click();
+    $('card-console-presets').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  $('console-add').onclick = () => addPreset('console', KINDS.console.add());
+  $('player-add').onclick = () => addPreset('player', KINDS.player.add());
+  $('player-add-sep').onclick = () => addPreset('player', { sep: true });
+  $('console-reset').onclick = () => resetPresets('console');
+  $('player-reset').onclick = () => resetPresets('player');
 
   // network
   $('net-refresh-ip').onclick = async () => {
@@ -765,6 +935,9 @@ mc.on('tunnel-status', (t) => {
   state.servers = s.servers;
   state.running = s.running;
   state.settings = s.settings;
+  state.presets = s.presets;
+  renderChips();
+  loadDrafts();
   state.lanIp = s.lanIp;
   state.selected = s.settings.activeServerId || (s.servers[0] && s.servers[0].id) || null;
 

@@ -1,6 +1,6 @@
 {
   "name": "mc-server-manager",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Create and run public Minecraft servers from your desktop",
   "main": "main.js",
   "author": "MCServerManager",
@@ -10,7 +10,7 @@
     "dist": "electron-builder --win",
     "dist-mac": "node tools/build-mac.js",
     "dist-win": "node tools/build-win.js",
-    "test": "node tools/selftest-parser.js && node tools/selftest-natpmp.js"
+    "test": "node tools/selftest-parser.js && node tools/selftest-natpmp.js && node tools/selftest-presets.js"
   },
   "devDependencies": {
     "electron": "^33.0.0",

@@ -9,6 +9,7 @@ const versions = require('./core/versions');
 const java = require('./core/java');
 const network = require('./core/network');
 const portmap = require('./core/portmap');
+const presets = require('./core/presets');
 const tunnels = require('./core/tunnel');
 
 let win = null;
@@ -446,6 +447,7 @@ ipcMain.handle('state', async () => ({
   servers: servers.list(),
   running: servers.status(),
   settings: config.load(),
+  presets: presets.forRenderer(config.load()),
   lanIp: network.lanIp(),
   totalMemMb: Math.round(os.totalmem() / 1024 / 1024),
   java: java.listInstalled(),
@@ -497,12 +499,13 @@ ipcMain.handle('restart-server', async (_e, id) => {
   return servers.start(id, progress);
 });
 
-ipcMain.handle('save-settings', (_e, patch) => {
+ipcMain.handle('save-settings', (_e, rawPatch) => {
+  const patch = presets.sanitizePatch(rawPatch); // whitelisted keys, validated values
   const s = config.save(patch);
   if (patch.autoStart !== undefined) {
     app.setLoginItemSettings({ openAtLogin: !!patch.autoStart, args: app.isPackaged ? [] : [ROOT] });
   }
-  return s;
+  return { ...s, presets: presets.forRenderer(s) };
 });
 
 ipcMain.handle('tunnel-start', async (_e, provider, port) => tunnels.start(provider, port, progress));

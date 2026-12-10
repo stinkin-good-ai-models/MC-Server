@@ -226,11 +226,8 @@
     <section class="panel" id="panel-console">
       <h1>Console <span class="muted" id="console-server-name"></span></h1>
       <div class="console-toolbar">
-        <button class="chip" data-cmd="list">list</button>
-        <button class="chip" data-cmd="save-all">save-all</button>
-        <button class="chip" data-cmd="time set day">time set day</button>
-        <button class="chip" data-cmd="weather clear">weather clear</button>
-        <button class="chip" data-cmd="say Hello from the manager!">say hello</button>
+        <div class="chips" id="console-chips"></div>
+        <button class="chip chip-edit" id="chips-edit" title="Edit these buttons in Settings">✎ Edit</button>
         <span class="spacer"></span>
         <button class="btn btn-ghost" id="console-clear">Clear</button>
       </div>
@@ -341,9 +338,30 @@
           <div class="kv"><span>App &amp; servers</span><b id="set-root" class="small-mono"></b></div>
           <button class="btn btn-ghost" id="set-open-folder">Open folder</button>
         </div>
+        <div class="card wide" id="card-console-presets">
+          <div class="card-title">Console quick buttons</div>
+          <p class="muted small">The buttons above the console. Click a field to edit — changes save automatically. Use ▲▼ to reorder.</p>
+          <div class="preset-head console"><span></span><span>Button text</span><span>Command</span><span></span></div>
+          <div class="preset-list" id="edit-console"></div>
+          <div class="btn-row">
+            <button class="btn btn-ghost btn-sm" id="console-add">+ Add button</button>
+            <button class="btn btn-ghost btn-sm" id="console-reset">Reset to defaults</button>
+          </div>
+        </div>
+        <div class="card wide" id="card-player-presets">
+          <div class="card-title">Player right-click menu</div>
+          <p class="muted small">Actions shown when you right-click a player on the Dashboard. Use <code>{player}</code> where the player's name goes (e.g. <code>gamemode creative {player}</code>). "Shown for" lets an action appear only for operators or only for non-operators.</p>
+          <div class="preset-head player"><span></span><span>Menu text</span><span>Command</span><span>Shown for</span><span>Red</span><span></span></div>
+          <div class="preset-list" id="edit-player"></div>
+          <div class="btn-row">
+            <button class="btn btn-ghost btn-sm" id="player-add">+ Add action</button>
+            <button class="btn btn-ghost btn-sm" id="player-add-sep">+ Add divider</button>
+            <button class="btn btn-ghost btn-sm" id="player-reset">Reset to defaults</button>
+          </div>
+        </div>
         <div class="card">
           <div class="card-title">About</div>
-          <p class="muted small">Minecraft Server Manager v1.3.0 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
+          <p class="muted small">Minecraft Server Manager v1.3.1 — runs Paper &amp; Vanilla servers locally and shares them with the world. Server jars: Mojang / PaperMC. Java: Eclipse Temurin. Tunnels: pinggy.io / playit.gg.</p>
         </div>
       </div>
     </section>
